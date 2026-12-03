@@ -279,12 +279,18 @@ jobs:
   # Cross-platform jobs run in parallel only after Linux passes. fail-fast:false
   # keeps both running so a single CI pass reveals all platform issues at once.
   test-cross:
+    name: test-cross (${{ matrix.os }})
     needs: test-linux
-    runs-on: ${{ matrix.os }}
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        include:
+          # Use Intel capacity and preserve the required macOS check name.
+          - os: macos-latest
+            runner: macos-15-intel
+          - os: windows-latest
+            runner: windows-latest
     steps:
       - name: enable windows longpaths
         if: runner.os == 'Windows'
