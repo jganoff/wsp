@@ -419,6 +419,26 @@ mod tests {
     }
 
     #[test]
+    fn config_global_flag_accepts_both_positions_and_settings_alias() {
+        for name in ["config", "settings"] {
+            for args in [
+                vec!["wsp", name, "--global", "set", "sync-strategy", "merge"],
+                vec!["wsp", name, "set", "--global", "sync-strategy", "merge"],
+            ] {
+                let matches = build_cli().try_get_matches_from(args).unwrap();
+                assert_eq!(matches.subcommand_name(), Some("config"));
+                let set = matches
+                    .subcommand_matches("config")
+                    .unwrap()
+                    .subcommand_matches("set")
+                    .unwrap();
+                assert!(set.get_flag("global"));
+                assert_eq!(set.get_one::<String>("key").unwrap(), "sync-strategy");
+            }
+        }
+    }
+
+    #[test]
     fn paginate_help_describes_the_eligible_output_contract() {
         let cli = build_cli();
         let paginate = cli

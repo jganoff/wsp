@@ -16,17 +16,17 @@ use wsp_core::workspace;
 
 pub fn cmd() -> Command {
     Command::new("config")
+        .visible_alias("settings")
         .add(crate::shellnav::ShellNav::none())
         .about("Manage wsp settings")
         .long_about(
-            "Manage wsp settings.\n\n\
-             Settings are stored in ~/.local/share/wsp/config.yaml (global) or per-workspace \
-             in .wsp.yaml (workspace-scoped). When run inside a workspace, set/get/unset/ls \
-             operate on workspace config by default. Use --global to target global config \
-             instead. Workspace config overrides global for: sync-strategy, git.*, \
-             lang.*. Keys like branch-prefix, workspaces-dir, gc.retention-days, \
-             agent-md, clone.protocol, pr, shell.tmux, and shell.prompt are global-only.",
+            "List or change wsp settings.\n\n\
+             Inside a workspace, settings such as sync-strategy use workspace overrides.\n\
+             Global-only settings always use global config. Use --global to work with\n\
+             global defaults from any directory.\n\n\
+             Run `wsp help config` for keys, scopes, values, and defaults.",
         )
+        .arg(global_arg().global(true))
         .subcommand(list_cmd())
         .subcommand(get_cmd())
         .subcommand(set_cmd())
@@ -39,14 +39,7 @@ pub fn dispatch(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         None => ("ls", matches),
     };
 
-    // Use try_get_one: bare `wsp config` dispatches as "ls" with the parent ArgMatches
-    // which doesn't define --global, so get_flag would panic.
-    let global = sub_matches
-        .try_get_one::<bool>("global")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
+    let global = sub_matches.get_flag("global");
     let ws_dir = if global {
         None
     } else {
@@ -119,7 +112,6 @@ pub fn list_cmd() -> Command {
     Command::new("ls")
         .visible_alias("list")
         .about("List all config values [read-only]")
-        .arg(global_arg())
 }
 
 pub fn get_cmd() -> Command {
@@ -130,46 +122,50 @@ pub fn get_cmd() -> Command {
                 .required(true)
                 .add(ArgValueCandidates::new(completers::complete_config_keys)),
         )
-        .arg(global_arg())
 }
 
 pub fn set_cmd() -> Command {
     Command::new("set")
         .about("Set a config value")
+        .long_about(
+            "Set a config value.\n\n\
+             Common choices: sync-strategy (rebase, merge), clone.protocol (https, ssh),\n\
+             shell.tmux (window-title, false), pr.source (github, false),\n\
+             progress.mode (parallel, native), and boolean settings (true, false).\n\n\
+             Run `wsp help config` for all keys, scopes, values, and defaults.",
+        )
         .arg(
             Arg::new("key")
                 .required(true)
+                .help("Setting to change")
                 .add(ArgValueCandidates::new(completers::complete_config_keys)),
         )
         .arg(
             Arg::new("value")
                 .required(true)
+                .help("Value to set (see `wsp help config` for choices)")
                 .add(ArgValueCandidates::new(completers::complete_config_values)),
         )
-        .arg(global_arg())
 }
 
 pub fn unset_cmd() -> Command {
-    Command::new("unset")
-        .about("Unset a config value")
-        .arg(
-            Arg::new("key")
-                .required(true)
-                .add(ArgValueCandidates::new(completers::complete_config_keys)),
-        )
-        .arg(global_arg())
+    Command::new("unset").about("Unset a config value").arg(
+        Arg::new("key")
+            .required(true)
+            .add(ArgValueCandidates::new(completers::complete_config_keys)),
+    )
 }
 
 // ---------------------------------------------------------------------------
 // Workspace-scoped config operations
 // ---------------------------------------------------------------------------
 
-fn run_set_workspace(matches: &ArgMatches, ws_dir: &Path, _paths: &Paths) -> Result<Output> {
+fn run_set_workspace(matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Result<Output> {
     let key = matches.get_one::<String>("key").unwrap();
     let value = matches.get_one::<String>("value").unwrap();
 
     if is_global_only_key(key) {
-        bail!("{} is a global-only key; use --global to set it", key);
+        return run_set(matches, paths);
     }
 
     template::validate_template_config_key(key)?;
@@ -272,7 +268,7 @@ fn run_unset_workspace(matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Re
     let key = matches.get_one::<String>("key").unwrap();
 
     if is_global_only_key(key) {
-        bail!("{} is a global-only key; use --global to unset it", key);
+        return run_unset(matches, paths);
     }
 
     template::validate_template_config_key(key)?;
@@ -395,6 +391,8 @@ fn run_list_workspace(_matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Re
         ),
     ];
 
+    append_progress_entries(&mut entries, &cfg);
+
     // shell features (global-only, experimental)
     entries.push(exp_entry(
         "shell.tmux",
@@ -473,6 +471,22 @@ fn entry(key: &str, value: &str) -> ConfigListEntry {
     }
 }
 
+fn append_progress_entries(entries: &mut Vec<ConfigListEntry>, cfg: &config::Config) {
+    entries.push(entry(
+        "progress.mode",
+        cfg.progress
+            .as_ref()
+            .and_then(|p| p.mode)
+            .unwrap_or_default()
+            .as_str(),
+    ));
+    if let Some(progress) = &cfg.progress {
+        for (identity, mode) in &progress.repos {
+            entries.push(entry(&format!("progress.repos.{identity}"), mode.as_str()));
+        }
+    }
+}
+
 /// Helper to create an experimental config list entry.
 fn exp_entry(key: &str, value: &str) -> ConfigListEntry {
     ConfigListEntry {
@@ -517,19 +531,7 @@ pub fn run_list(_matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         ),
     ];
 
-    entries.push(entry(
-        "progress.mode",
-        cfg.progress
-            .as_ref()
-            .and_then(|p| p.mode)
-            .unwrap_or_default()
-            .as_str(),
-    ));
-    if let Some(progress) = &cfg.progress {
-        for (identity, mode) in &progress.repos {
-            entries.push(entry(&format!("progress.repos.{identity}"), mode.as_str()));
-        }
-    }
+    append_progress_entries(&mut entries, &cfg);
 
     // shell features (always shown, no gate)
     entries.push(exp_entry(
@@ -963,7 +965,7 @@ pub fn run_set(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         _ => bail!("unknown config key: {}", key),
     };
 
-    let mut out = MutationOutput::new(message);
+    let mut out = MutationOutput::new(format!("{message} (global)"));
     if let Some(h) = hint {
         out = out.with_hint(h);
     }
@@ -1207,7 +1209,7 @@ pub fn run_unset(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         _ => bail!("unknown config key: {}", key),
     };
 
-    let mut out = MutationOutput::new(message);
+    let mut out = MutationOutput::new(format!("{message} (global)"));
     if let Some(h) = hint {
         out = out.with_hint(h);
     }
@@ -1556,37 +1558,76 @@ mod tests {
     }
 
     #[test]
-    fn workspace_set_rejects_global_only_key() {
+    fn workspace_global_only_keys_set_and_unset_global_config() {
         let tmp = tempfile::tempdir().unwrap();
         let paths = test_paths(tmp.path());
         config::Config::default()
             .save_to(&paths.config_path)
             .unwrap();
         let ws_dir = setup_workspace(tmp.path());
+        let metadata_path = ws_dir.join(".wsp.yaml");
+        let original_metadata = std::fs::read(&metadata_path).unwrap();
+        let workspaces_dir = tmp.path().join("new-workspaces");
+        let workspaces_dir = workspaces_dir.to_str().unwrap();
 
-        let cases = vec![
-            "branch-prefix",
-            "workspaces-dir",
-            "gc.retention-days",
-            "agent-md",
-            "clone.protocol",
-            "pr.source",
-            "shell.tmux",
-            "shell.prompt",
-            "experimental",
+        let cases = [
+            ("branch-prefix", "test-prefix"),
+            ("workspaces-dir", workspaces_dir),
+            ("gc.retention-days", "30"),
+            ("agent-md", "false"),
+            ("clone.protocol", "ssh"),
+            ("progress.mode", "native"),
+            ("progress.repos.github.com/owner/repo", "native"),
+            ("pr.source", "github"),
+            ("shell.tmux", "window-title"),
+            ("shell.prompt", "true"),
+            ("hints", "false"),
+            ("hints-cooldown-days", "5"),
+            ("advice.branchPrefix", "false"),
         ];
-        for key in cases {
-            let cmd = set_cmd();
-            let m = cmd.get_matches_from(["set", key, "test"]);
-            let result = run_set_workspace(&m, &ws_dir, &paths);
-            assert!(result.is_err(), "set {} should fail", key);
-            let err = result.err().unwrap();
-            assert!(
-                format!("{}", err).contains("global-only"),
-                "set {} should be rejected as global-only, got: {}",
-                key,
-                err
+        for (key, value) in cases {
+            let get = get_cmd().get_matches_from(["get", key]);
+            let default_output = run_get(&get, &paths).unwrap();
+
+            let set = set_cmd().get_matches_from(["set", key, value]);
+            let output = run_set_workspace(&set, &ws_dir, &paths).unwrap();
+            assert!(extract_message(&output).ends_with(" (global)"), "{key}");
+            if key == "workspaces-dir" {
+                // Paths are resolved once per invocation; inspect the persisted
+                // directory setting before a subsequent invocation resolves it.
+                let cfg = config::Config::load_from(&paths.config_path).unwrap();
+                assert_eq!(cfg.workspaces_dir.as_deref(), Some(value));
+            } else {
+                let global_output = run_get(&get, &paths).unwrap();
+                assert_eq!(extract_config_value(&global_output), Some(value), "{key}");
+            }
+
+            if key.starts_with("progress.") {
+                let list = list_cmd().get_matches_from(["ls"]);
+                let Output::ConfigList(output) =
+                    run_list_workspace(&list, &ws_dir, &paths).unwrap()
+                else {
+                    panic!("expected config list");
+                };
+                assert!(
+                    output
+                        .entries
+                        .iter()
+                        .any(|entry| entry.key == key && entry.value == value),
+                    "{key} should be visible in workspace config"
+                );
+            }
+
+            let unset = unset_cmd().get_matches_from(["unset", key]);
+            let output = run_unset_workspace(&unset, &ws_dir, &paths).unwrap();
+            assert!(extract_message(&output).ends_with(" (global)"), "{key}");
+            let global_output = run_get(&get, &paths).unwrap();
+            assert_eq!(
+                extract_config_value(&global_output),
+                extract_config_value(&default_output),
+                "{key} should revert to its global default"
             );
+            assert_eq!(std::fs::read(&metadata_path).unwrap(), original_metadata);
         }
     }
 
