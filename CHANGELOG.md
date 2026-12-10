@@ -10,6 +10,7 @@ All notable changes to this project will be documented in this file.
 - Recognise a squash-merged branch after the target moved on (#223)
 - *(progress)* Show compact concurrent repository rows (#212)
 - *(progress)* Isolate parallel git output and preserve native interaction (#240)
+- *(config)* Make wsp settings easier to discover and scope (#242)
 
 ### Bug Fixes
 
