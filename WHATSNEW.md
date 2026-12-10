@@ -1,5 +1,37 @@
 # What's New
 
+## [0.23.0] - 2026-12-10
+
+### Git progress and authentication
+
+Multi-repo operations show live progress for each repository. Fetches reuse
+cached Git objects and show what they're waiting on. If Git needs to prompt
+for credentials, run `wsp sync --git-progress native`. Use
+`wsp setup --check-access` or `wsp doctor --check-access` to test remote access
+without terminal prompts.
+
+### Linux installation
+
+Install a prebuilt `wsp` binary using the shell installer without Homebrew
+or a Rust toolchain.
+
+### Easier settings
+
+Run `wsp settings` to discover settings. You can change global-only settings
+from inside a workspace, and the confirmation shows which scope changed.
+
+### Fixes
+
+- `wsp rm` recognizes squash-merged branches even after the target branch
+  has moved on.
+- `wsp doctor --fix` can update workspace metadata after a clone's origin
+  changes.
+- `wsp exec` and setup commands use the intended repository even when
+  launched from a Git hook.
+- `wsp whatsnew` skips the pager when the notes fit on one screen.
+
+Full commit log: https://github.com/jganoff/wsp/releases/tag/v0.23.0
+
 ## [0.22.0] - 2026-10-07
 
 ### Breaking: Git 2.41 or newer required
