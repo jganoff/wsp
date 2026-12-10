@@ -1,0 +1,7 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1796918460, "idle_time_limit": 1.5, "env": {"SHELL": null, "TERM": "xterm"}}
+[0.008562, "o", "\r\n$ wsp settings set clone.protocol ssh\r\n"]
+[0.009233, "o", "clone.protocol = ssh (global)\r\n  applies to wsp registry add --from\r\n"]
+[1.010315, "o", "\r\n$ wsp config set sync-strategy merge\r\n"]
+[1.011159, "o", "sync-strategy = merge (workspace: demo)\r\n"]
+[2.014699, "o", "\r\n$ wsp config --global get sync-strategy\r\n"]
+[2.016352, "o", "rebase\r\n"]

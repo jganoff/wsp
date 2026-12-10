@@ -20,15 +20,11 @@ pub fn cmd() -> Command {
         .add(crate::shellnav::ShellNav::none())
         .about("Manage wsp settings")
         .long_about(
-            "Manage wsp settings.\n\n\
-             Settings are stored in ~/.local/share/wsp/config.yaml (global) or per-workspace \
-             in .wsp.yaml (workspace-scoped). When run inside a workspace, workspace-scoped \
-             keys use workspace config by default. Global-only keys always use global config. \
-             Use --global to target global defaults for workspace-scoped keys. \
-             Workspace config overrides global for: sync-strategy, git.*, \
-             lang.*. Keys like branch-prefix, workspaces-dir, gc.retention-days, \
-             agent-md, clone.protocol, pr.source, shell.tmux, shell.prompt, and progress.* are global-only.\n\n\
-             Run `wsp help config` for every key, its scope, accepted values, and defaults.",
+            "List or change wsp settings.\n\n\
+             Inside a workspace, settings such as sync-strategy use workspace overrides.\n\
+             Global-only settings always use global config. Use --global to work with\n\
+             global defaults from any directory.\n\n\
+             Run `wsp help config` for keys, scopes, values, and defaults.",
         )
         .arg(global_arg().global(true))
         .subcommand(list_cmd())
@@ -43,14 +39,7 @@ pub fn dispatch(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         None => ("ls", matches),
     };
 
-    // Use try_get_one because bare `wsp config` dispatches as "ls" with the
-    // parent ArgMatches, while subcommands receive the inherited global flag.
-    let global = sub_matches
-        .try_get_one::<bool>("global")
-        .ok()
-        .flatten()
-        .copied()
-        .unwrap_or(false);
+    let global = sub_matches.get_flag("global");
     let ws_dir = if global {
         None
     } else {
@@ -402,6 +391,8 @@ fn run_list_workspace(_matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Re
         ),
     ];
 
+    append_progress_entries(&mut entries, &cfg);
+
     // shell features (global-only, experimental)
     entries.push(exp_entry(
         "shell.tmux",
@@ -480,6 +471,22 @@ fn entry(key: &str, value: &str) -> ConfigListEntry {
     }
 }
 
+fn append_progress_entries(entries: &mut Vec<ConfigListEntry>, cfg: &config::Config) {
+    entries.push(entry(
+        "progress.mode",
+        cfg.progress
+            .as_ref()
+            .and_then(|p| p.mode)
+            .unwrap_or_default()
+            .as_str(),
+    ));
+    if let Some(progress) = &cfg.progress {
+        for (identity, mode) in &progress.repos {
+            entries.push(entry(&format!("progress.repos.{identity}"), mode.as_str()));
+        }
+    }
+}
+
 /// Helper to create an experimental config list entry.
 fn exp_entry(key: &str, value: &str) -> ConfigListEntry {
     ConfigListEntry {
@@ -524,19 +531,7 @@ pub fn run_list(_matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         ),
     ];
 
-    entries.push(entry(
-        "progress.mode",
-        cfg.progress
-            .as_ref()
-            .and_then(|p| p.mode)
-            .unwrap_or_default()
-            .as_str(),
-    ));
-    if let Some(progress) = &cfg.progress {
-        for (identity, mode) in &progress.repos {
-            entries.push(entry(&format!("progress.repos.{identity}"), mode.as_str()));
-        }
-    }
+    append_progress_entries(&mut entries, &cfg);
 
     // shell features (always shown, no gate)
     entries.push(exp_entry(
@@ -1605,6 +1600,22 @@ mod tests {
             } else {
                 let global_output = run_get(&get, &paths).unwrap();
                 assert_eq!(extract_config_value(&global_output), Some(value), "{key}");
+            }
+
+            if key.starts_with("progress.") {
+                let list = list_cmd().get_matches_from(["ls"]);
+                let Output::ConfigList(output) =
+                    run_list_workspace(&list, &ws_dir, &paths).unwrap()
+                else {
+                    panic!("expected config list");
+                };
+                assert!(
+                    output
+                        .entries
+                        .iter()
+                        .any(|entry| entry.key == key && entry.value == value),
+                    "{key} should be visible in workspace config"
+                );
             }
 
             let unset = unset_cmd().get_matches_from(["unset", key]);

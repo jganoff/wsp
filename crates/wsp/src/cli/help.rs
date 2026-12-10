@@ -463,8 +463,7 @@ pub fn run(
             wsp_core::progress::eprintln!(
                 "\n'wsp help -g' lists available concept guides.\n\
                  See 'wsp help <command>' or 'wsp help <guide>' for details.\n\
-                 Run 'wsp --help' for the command list. For settings, use\n\
-                 'wsp config --help' or 'wsp help config'."
+                 Run 'wsp help config' for settings."
             );
             return Ok(Output::None);
         }
