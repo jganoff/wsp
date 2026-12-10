@@ -115,9 +115,11 @@ Settings are stored at two levels:
   Global:     ~/.local/share/wsp/config.yaml
   Workspace:  .wsp.yaml `config` field (per-workspace overrides)
 
-When run inside a workspace, `wsp config set/get/unset/ls` operate on
-workspace config by default. Use --global to target global config instead.
-Outside a workspace, commands always use global config.
+When run inside a workspace, workspace-scoped keys use workspace config
+by default. Global-only keys always use global config; no flag is needed.
+Use --global to target global defaults for workspace-scoped keys instead.
+Outside a workspace, commands always use global config. Successful global
+writes are marked (global).
 
 Workspace-scoped keys: sync-strategy, git.*, lang.*
 Global-only keys: branch-prefix, workspaces-dir, gc.retention-days, agent-md,
@@ -149,7 +151,7 @@ GENERAL
                         output with compact animated rows. Native gives one Git
                         operation at a time the terminal for authentication.
   progress.repos.<id>    Override for a repository identity, such as
-                        github.com/owner/repo. Use --global to save preferences.
+                        github.com/owner/repo. This preference is stored globally.
                         --git-progress overrides all settings for one invocation.
                         JSON always captures Git with terminal prompts disabled.
 
@@ -460,7 +462,9 @@ pub fn run(
             crate::pager::write(&help, pager_policy, crate::pager::Config::Standard)?;
             wsp_core::progress::eprintln!(
                 "\n'wsp help -g' lists available concept guides.\n\
-                 See 'wsp help <command>' or 'wsp help <guide>' for details."
+                 See 'wsp help <command>' or 'wsp help <guide>' for details.\n\
+                 Run 'wsp --help' for the command list. For settings, use\n\
+                 'wsp config --help' or 'wsp help config'."
             );
             return Ok(Output::None);
         }

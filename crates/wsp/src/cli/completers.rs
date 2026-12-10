@@ -140,19 +140,21 @@ pub fn complete_config_values() -> Vec<CompletionCandidate> {
 }
 
 fn complete_config_values_in(args: &[String]) -> Vec<CompletionCandidate> {
-    // Pattern: wsp config set <key> <value>
-    let key = args
-        .iter()
-        .position(|a| a == "set")
-        .and_then(|i| args.get(i + 1))
-        .map(|s| s.as_str());
+    // `--global` is accepted both before and after the subcommand. Find the
+    // first positional after `set`, rather than assuming it is the next token.
+    let key = args.iter().position(|a| a == "set").and_then(|i| {
+        args[i + 1..]
+            .iter()
+            .find(|arg| !arg.starts_with('-'))
+            .map(String::as_str)
+    });
 
     match key {
         Some("sync-strategy") => vec![
             CompletionCandidate::new("rebase"),
             CompletionCandidate::new("merge"),
         ],
-        Some("agent-md" | "shell.prompt") => bool_candidates(),
+        Some("agent-md" | "shell.prompt" | "hints") => bool_candidates(),
         Some(k) if k == "progress.mode" || k.starts_with("progress.repos.") => {
             wsp_core::git_policy::Mode::VALUES
                 .into_iter()
@@ -172,6 +174,7 @@ fn complete_config_values_in(args: &[String]) -> Vec<CompletionCandidate> {
             .map(|v| CompletionCandidate::new(*v))
             .collect(),
         Some(k) if k.starts_with("lang.") => bool_candidates(),
+        Some(k) if k.starts_with("advice.") => bool_candidates(),
         _ => Vec::new(),
     }
 }
@@ -321,6 +324,17 @@ mod tests {
             .iter()
             .map(|c| c.get_value().to_string_lossy().into_owned())
             .collect()
+    }
+
+    #[test]
+    fn config_value_completion_handles_global_flag_and_alias() {
+        for words in [
+            ["wsp", "config", "--global", "set", "hints", ""],
+            ["wsp", "settings", "set", "--global", "hints", ""],
+        ] {
+            let values = candidate_values(&complete_config_values_in(&argv(&words)));
+            assert_eq!(values, ["true", "false"]);
+        }
     }
 
     // -----------------------------------------------------------------------
