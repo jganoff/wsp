@@ -34,7 +34,7 @@ jobs:
       # lockfile, allowing transitive dependency updates to break the pinned
       # Rust toolchain before the audit can run. Preinstall a pinned binary so
       # the action can go straight to the audit.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: cargo-audit@0.22.2
 
@@ -207,7 +207,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@4be9e76fd7c4901c61fb841f559994984270fce7 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
         with:
           tool: git-cliff@2.14.2
       - name: cache Quint evaluator
@@ -303,10 +303,18 @@ jobs:
       # which is always present, so it needs no install step.
       - name: install fish for wrapper tests
         if: runner.os == 'macOS'
-        # `brew install` exits non-zero when the formula is already present, so
-        # check first — a preinstalled fish in a future runner image would
-        # otherwise fail the job.
-        run: brew list fish >/dev/null 2>&1 || brew install fish
+        timeout-minutes: 5
+        run: |
+          fish_pkg="$RUNNER_TEMP/fish-4.9.3.pkg"
+          curl --fail --location --retry 3 \
+            https://github.com/fish-shell/fish-shell/releases/download/4.9.3/fish-4.9.3.pkg \
+            --output "$fish_pkg"
+          printf '%s  %s\n' \
+            fb489929e25e66b8c026a1da8935f68f828134e115a1706f360ed73149b843a9 \
+            "$fish_pkg" | shasum --algorithm 256 --check
+          sudo installer -pkg "$fish_pkg" -target /
+          echo /usr/local/bin >> "$GITHUB_PATH"
+          /usr/local/bin/fish --version
       - run: cargo build --release
       - run: cargo test
         env:
