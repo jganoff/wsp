@@ -275,6 +275,9 @@ fn write_cmd_line(out: &mut String, prefix: &[&str], cmd: &Command) {
 #[cfg(feature = "codegen")]
 fn write_subcommand_section(cli: &Command, out: &mut String, noun: &str, prefix: &[&str]) {
     if let Some(parent) = cli.find_subcommand(noun) {
+        // Build the subtree so inherited options appear on its leaf commands.
+        let mut parent = parent.clone().disable_help_subcommand(true);
+        parent.build();
         for sub in parent.get_subcommands() {
             write_cmd_line(out, prefix, sub);
         }

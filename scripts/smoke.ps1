@@ -131,7 +131,7 @@ try {
     if ($errs -and $errs.Count -gt 0) { Bad "completion output does not parse: $($errs[0].Message)" }
     else { Ok "completion output parses as PowerShell" }
 
-    # --global is required: both are global-only keys. branch-prefix is set so
+    # Configure the sandbox's global defaults. branch-prefix is set so
     # doctor has nothing left to warn about, which lets the check below assert
     # a clean bill of health rather than merely "it ran".
     Wsp config set workspaces-dir $workspaces --global | Out-Null

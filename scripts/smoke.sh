@@ -117,7 +117,7 @@ for sh in bash zsh; do
     fi
 done
 
-# --global is required: both are global-only keys. branch-prefix is set so
+# Configure the sandbox's global defaults. branch-prefix is set so
 # doctor has nothing left to warn about, letting the check below assert a
 # clean bill of health rather than merely "it ran".
 if "$WSP" config set workspaces-dir "$workspaces" --global >/dev/null 2>&1 \
