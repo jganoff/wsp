@@ -2,6 +2,11 @@
 //! is not a template the user chose, so it must neither print the template
 //! agent-instructions warning nor seed the new workspace's `AGENTS.md` with the
 //! source workspace's heading.
+//!
+//! Unix only: the fixture drives a git daemon and a workspace tree laid out
+//! under a fake `HOME`, which the Windows runners resolve differently.
+
+#![cfg(unix)]
 
 use std::path::Path;
 use std::process::{Command, Output};
