@@ -409,7 +409,7 @@ fn run_export(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         wsp_core::progress::eprintln!("Exporting template {:?} ({} repos):", name, t.repos.len());
         t.print_customizations();
         wsp_core::progress::eprintln!(
-            "  note: custom skills (.claude/skills/) are not included in exports"
+            "  note: custom skills (.claude/skills/, .agents/skills/) are not included in exports"
         );
     }
 

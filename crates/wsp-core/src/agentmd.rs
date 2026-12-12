@@ -9,9 +9,27 @@ use crate::workspace::Metadata;
 pub const MARKER_BEGIN: &str = "<!-- wsp:begin -->";
 pub const MARKER_END: &str = "<!-- wsp:end -->";
 pub const CLAUDE_IMPORT: &str = "@AGENTS.md\n";
-const SKILL_CONTENT: &str = include_str!("../../../skills/wsp-manage/SKILL.md");
-const REPORT_SKILL_CONTENT: &str = include_str!("../../../skills/wsp-report/SKILL.md");
-const NEW_FEATURE_SKILL_CONTENT: &str = include_str!("../../../skills/wsp-new-feature/SKILL.md");
+
+/// Workspace-relative harness directories that hold `skills/<name>/SKILL.md`:
+/// `.claude` for Claude Code and `.agents` for Codex, Gemini CLI and Cursor.
+/// Every bundled skill is written to each from the same embedded source.
+pub(crate) const SKILL_HARNESS_DIRS: [&str; 2] = [".claude", ".agents"];
+
+/// Bundled skills: directory name and embedded `SKILL.md` content.
+pub(crate) const SKILLS: [(&str, &str); 3] = [
+    (
+        "wsp-manage",
+        include_str!("../../../skills/wsp-manage/SKILL.md"),
+    ),
+    (
+        "wsp-report",
+        include_str!("../../../skills/wsp-report/SKILL.md"),
+    ),
+    (
+        "wsp-new-feature",
+        include_str!("../../../skills/wsp-new-feature/SKILL.md"),
+    ),
+];
 
 /// Generate or update AGENTS.md, CLAUDE.md import, and workspace skills.
 pub fn update(ws_dir: &Path, metadata: &Metadata) -> Result<()> {
@@ -274,20 +292,15 @@ fn ensure_claude_import(ws_dir: &Path) -> Result<()> {
 }
 
 fn install_skill(ws_dir: &Path) -> Result<()> {
-    let manage_dir = ws_dir.join(".claude/skills/wsp-manage");
-    fs::create_dir_all(&manage_dir).context("creating wsp-manage skill directory")?;
-    fs::write(manage_dir.join("SKILL.md"), SKILL_CONTENT).context("writing wsp-manage SKILL.md")?;
-
-    let report_dir = ws_dir.join(".claude/skills/wsp-report");
-    fs::create_dir_all(&report_dir).context("creating wsp-report skill directory")?;
-    fs::write(report_dir.join("SKILL.md"), REPORT_SKILL_CONTENT)
-        .context("writing wsp-report SKILL.md")?;
-
-    let new_feature_dir = ws_dir.join(".claude/skills/wsp-new-feature");
-    fs::create_dir_all(&new_feature_dir).context("creating wsp-new-feature skill directory")?;
-    fs::write(new_feature_dir.join("SKILL.md"), NEW_FEATURE_SKILL_CONTENT)
-        .context("writing wsp-new-feature SKILL.md")?;
-
+    for harness in SKILL_HARNESS_DIRS {
+        for (name, content) in SKILLS {
+            let dir = ws_dir.join(harness).join("skills").join(name);
+            fs::create_dir_all(&dir)
+                .with_context(|| format!("creating {harness}/skills/{name} directory"))?;
+            fs::write(dir.join("SKILL.md"), content)
+                .with_context(|| format!("writing {harness}/skills/{name}/SKILL.md"))?;
+        }
+    }
     Ok(())
 }
 
@@ -583,21 +596,70 @@ mod tests {
         assert!(fs::symlink_metadata(&claude_path).unwrap().is_file());
         assert_eq!(fs::read_to_string(&claude_path).unwrap(), "@AGENTS.md\n");
 
-        // Skills installed
-        let manage_skill = ws_dir.join(".claude/skills/wsp-manage/SKILL.md");
-        assert!(manage_skill.exists());
-        let skill = fs::read_to_string(&manage_skill).unwrap();
-        assert!(skill.contains("wsp"));
+        // Every bundled skill is installed under every harness directory
+        for harness in [".claude", ".agents"] {
+            for name in ["wsp-manage", "wsp-report", "wsp-new-feature"] {
+                let path = ws_dir
+                    .join(harness)
+                    .join("skills")
+                    .join(name)
+                    .join("SKILL.md");
+                let skill = fs::read_to_string(&path)
+                    .unwrap_or_else(|e| panic!("{}: {}", path.display(), e));
+                assert!(
+                    skill.contains(name),
+                    "{} should mention {}",
+                    path.display(),
+                    name
+                );
+            }
+        }
+    }
 
-        let report_skill = ws_dir.join(".claude/skills/wsp-report/SKILL.md");
-        assert!(report_skill.exists());
-        let skill = fs::read_to_string(&report_skill).unwrap();
-        assert!(skill.contains("wsp-report"));
+    #[test]
+    fn harness_skill_dirs_hold_identical_copies_of_the_embedded_source() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path();
+        update(ws_dir, &make_metadata("ws", "ws", &[])).unwrap();
 
-        let new_feature_skill = ws_dir.join(".claude/skills/wsp-new-feature/SKILL.md");
-        assert!(new_feature_skill.exists());
-        let skill = fs::read_to_string(&new_feature_skill).unwrap();
-        assert!(skill.contains("wsp-new-feature"));
+        assert_eq!(SKILLS.len(), 3);
+        for (name, content) in SKILLS {
+            for harness in [".claude", ".agents"] {
+                let path = ws_dir
+                    .join(harness)
+                    .join("skills")
+                    .join(name)
+                    .join("SKILL.md");
+                assert_eq!(
+                    fs::read_to_string(&path).unwrap(),
+                    content,
+                    "{}",
+                    path.display()
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn update_restores_an_edited_skill_in_every_harness_dir() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path();
+        let meta = make_metadata("ws", "ws", &[]);
+        update(ws_dir, &meta).unwrap();
+
+        for harness in [".claude", ".agents"] {
+            fs::write(
+                ws_dir.join(harness).join("skills/wsp-report/SKILL.md"),
+                "edited",
+            )
+            .unwrap();
+        }
+        update(ws_dir, &meta).unwrap();
+
+        for harness in [".claude", ".agents"] {
+            let path = ws_dir.join(harness).join("skills/wsp-report/SKILL.md");
+            assert_eq!(fs::read_to_string(path).unwrap(), SKILLS[1].1);
+        }
     }
 
     #[test]
