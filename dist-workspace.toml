@@ -45,3 +45,10 @@ formula = "wsp"
 "actions/checkout" = "3d3c42e5aac5ba805825da76410c181273ba90b1"          # v7.0.1
 "actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"   # v7
 "actions/download-artifact" = "9000827ccba6bdab643e8b6fd33ac0654aef8333" # v8
+
+# dist's default runner for aarch64-apple-darwin is macos-14, which GitHub
+# retired on 2026-11-02 (jobs fail with "configuration
+# 'macos-14-arm64-us-default' is not supported"). Pin an arm64 image by
+# version rather than `macos-latest`, which migrates under us over 1-2 months.
+[dist.github-custom-runners]
+aarch64-apple-darwin = "macos-15"
