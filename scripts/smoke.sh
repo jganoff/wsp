@@ -193,6 +193,17 @@ if out=$("$WSP" new "$agentws" --empty 2>&1) \
     && [ -f "$agentdir/CLAUDE.md" ] && [ ! -L "$agentdir/CLAUDE.md" ] \
     && printf '@AGENTS.md\n' | cmp -s - "$agentdir/CLAUDE.md"; then
     ok "new generates CLAUDE.md as a regular AGENTS.md import"
+    skills_match=1
+    for skill in wsp-manage wsp-report wsp-new-feature; do
+        [ -s "$agentdir/.agents/skills/$skill/SKILL.md" ] \
+            && cmp -s "$agentdir/.claude/skills/$skill/SKILL.md" "$agentdir/.agents/skills/$skill/SKILL.md" \
+            || skills_match=0
+    done
+    if [ "$skills_match" = 1 ]; then
+        ok "new installs the same skills under .claude/skills and .agents/skills"
+    else
+        bad "new did not install identical skills under .claude/skills and .agents/skills"
+    fi
     cp "$agentdir/AGENTS.md" "$sandbox/agents-before"
     rm "$agentdir/CLAUDE.md"
     if out=$( cd "$agentdir" && "$WSP" doctor --fix 2>&1 ) \

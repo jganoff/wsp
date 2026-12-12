@@ -206,6 +206,19 @@ try {
         [IO.File]::ReadAllText($claudePath) -ceq "@AGENTS.md`n" -and
         [IO.File]::ReadAllText($agentsPath).Contains('<!-- wsp:begin -->')) {
         Ok "new generates CLAUDE.md as a regular AGENTS.md import"
+        $skillsMatch = $true
+        foreach ($skill in 'wsp-manage', 'wsp-report', 'wsp-new-feature') {
+            $claudeSkill = Join-Path $agentdir ".claude/skills/$skill/SKILL.md"
+            $agentsSkill = Join-Path $agentdir ".agents/skills/$skill/SKILL.md"
+            if (-not ((Test-Path $agentsSkill -PathType Leaf) -and (Test-Path $claudeSkill -PathType Leaf) -and
+                ([IO.File]::ReadAllText($agentsSkill) -ceq [IO.File]::ReadAllText($claudeSkill)) -and
+                ([IO.File]::ReadAllText($agentsSkill).Length -gt 0))) { $skillsMatch = $false }
+        }
+        if ($skillsMatch) {
+            Ok "new installs the same skills under .claude/skills and .agents/skills"
+        } else {
+            Bad "new did not install identical skills under .claude/skills and .agents/skills"
+        }
         $agentsBefore = [IO.File]::ReadAllText($agentsPath)
         Remove-Item $claudePath
         Push-Location $agentdir

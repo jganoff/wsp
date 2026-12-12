@@ -2121,9 +2121,12 @@ pub fn check_root_content(ws_dir: &Path, metadata: &Metadata) -> Result<Vec<Root
             continue;
         }
 
-        // .claude/ directory
-        if name_str == ".claude" {
-            problems.extend(check_claude_dir(ws_dir));
+        // Harness directories holding the bundled skills (.claude/, .agents/)
+        if let Some(harness) = crate::agentmd::SKILL_HARNESS_DIRS
+            .iter()
+            .find(|dir| **dir == name_str)
+        {
+            problems.extend(check_skill_harness_dir(ws_dir, harness));
             continue;
         }
 
@@ -2259,33 +2262,32 @@ fn check_claude_md(ws_dir: &Path) -> Option<RootProblem> {
     }
 }
 
-/// Check .claude/ directory for non-wsp content.
-fn check_claude_dir(ws_dir: &Path) -> Vec<RootProblem> {
-    let claude_dir = ws_dir.join(".claude");
+/// Check a harness directory (`.claude/`, `.agents/`) for non-wsp content.
+fn check_skill_harness_dir(ws_dir: &Path, harness_dir: &str) -> Vec<RootProblem> {
+    let base = ws_dir.join(harness_dir);
     let mut problems = Vec::new();
 
-    // Known wsp-managed paths (relative to .claude/)
-    let managed: std::collections::HashSet<&str> = [
-        "skills/wsp-manage/SKILL.md",
-        "skills/wsp-report/SKILL.md",
-        "skills/wsp-new-feature/SKILL.md",
-    ]
-    .iter()
-    .copied()
-    .collect();
+    // Known wsp-managed paths (relative to the harness directory)
+    let managed_paths: Vec<String> = crate::agentmd::SKILLS
+        .iter()
+        .map(|(name, _)| format!("skills/{name}/SKILL.md"))
+        .collect();
+    let managed: std::collections::HashSet<&str> =
+        managed_paths.iter().map(String::as_str).collect();
 
     // Intermediate directories that only contain managed content
-    let managed_dirs: std::collections::HashSet<&str> = [
-        "skills",
-        "skills/wsp-manage",
-        "skills/wsp-report",
-        "skills/wsp-new-feature",
-    ]
-    .iter()
-    .copied()
-    .collect();
+    let managed_dir_paths: Vec<String> = std::iter::once("skills".to_string())
+        .chain(
+            crate::agentmd::SKILLS
+                .iter()
+                .map(|(name, _)| format!("skills/{name}")),
+        )
+        .collect();
+    let managed_dirs: std::collections::HashSet<&str> =
+        managed_dir_paths.iter().map(String::as_str).collect();
 
     fn walk(
+        harness_dir: &str,
         base: &Path,
         rel: &str,
         managed: &std::collections::HashSet<&str>,
@@ -2321,23 +2323,37 @@ fn check_claude_dir(ws_dir: &Path) -> Vec<RootProblem> {
 
             if ft.is_dir() {
                 if managed_dirs.contains(child_rel.as_str()) {
-                    walk(base, &child_rel, managed, managed_dirs, problems);
+                    walk(
+                        harness_dir,
+                        base,
+                        &child_rel,
+                        managed,
+                        managed_dirs,
+                        problems,
+                    );
                 } else {
                     problems.push(RootProblem {
-                        path: format!(".claude/{}/", child_rel),
+                        path: format!("{}/{}/", harness_dir, child_rel),
                         kind: RootProblemKind::Untracked,
                     });
                 }
             } else if !managed.contains(child_rel.as_str()) {
                 problems.push(RootProblem {
-                    path: format!(".claude/{}", child_rel),
+                    path: format!("{}/{}", harness_dir, child_rel),
                     kind: RootProblemKind::Untracked,
                 });
             }
         }
     }
 
-    walk(&claude_dir, "", &managed, &managed_dirs, &mut problems);
+    walk(
+        harness_dir,
+        &base,
+        "",
+        &managed,
+        &managed_dirs,
+        &mut problems,
+    );
     problems
 }
 
@@ -7275,6 +7291,35 @@ mod tests {
                 repos: vec![],
                 want_clean: false,
                 want_contains: vec!["?? .claude/settings.json"],
+            },
+            Case {
+                name: ".agents/ with only managed skills",
+                setup: Box::new(|ws| {
+                    fs::write(ws.join(METADATA_FILE), "").unwrap();
+                    for name in &["wsp-manage", "wsp-report", "wsp-new-feature"] {
+                        let skill_dir = ws.join(format!(".agents/skills/{}", name));
+                        fs::create_dir_all(&skill_dir).unwrap();
+                        fs::write(skill_dir.join("SKILL.md"), "skill content").unwrap();
+                    }
+                }),
+                repos: vec![],
+                want_clean: true,
+                want_contains: vec![],
+            },
+            Case {
+                name: ".agents/ with a user skill",
+                setup: Box::new(|ws| {
+                    fs::write(ws.join(METADATA_FILE), "").unwrap();
+                    let managed = ws.join(".agents/skills/wsp-manage");
+                    fs::create_dir_all(&managed).unwrap();
+                    fs::write(managed.join("SKILL.md"), "skill content").unwrap();
+                    let custom = ws.join(".agents/skills/mine");
+                    fs::create_dir_all(&custom).unwrap();
+                    fs::write(custom.join("SKILL.md"), "mine").unwrap();
+                }),
+                repos: vec![],
+                want_clean: false,
+                want_contains: vec!["?? .agents/skills/mine/"],
             },
             Case {
                 name: "go.work with wsp header",

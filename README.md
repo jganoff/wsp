@@ -210,7 +210,8 @@ details.
 │   ├── .wsp.yaml              # workspace metadata
 │   ├── AGENTS.md              # instructions for coding agents
 │   ├── CLAUDE.md              # imports AGENTS.md
-│   ├── .claude/skills/        # workspace skills for agents
+│   ├── .claude/skills/        # workspace skills for agents (Claude Code)
+│   ├── .agents/skills/        # same skills (Codex, Gemini CLI, Cursor)
 │   ├── orders/                # normal local clones
 │   ├── payments/
 │   └── dashboard/
