@@ -277,6 +277,11 @@ pub fn dispatch(
     }
 }
 
+/// The `--json` contract table, shared with `tests/json_contract.rs`.
+#[cfg(test)]
+#[path = "../../tests/json_contract/table.rs"]
+mod json_table;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +412,65 @@ mod tests {
                 result.unwrap_err(),
             );
         }
+    }
+
+    /// Every non-hidden leaf command has a `--json` row or an exemption.
+    ///
+    /// `tests/json_contract.rs` runs each row against the real binary; this
+    /// compares the table with the clap tree. Equality both ways, so a command
+    /// without a row fails and so does a row for a command that is gone.
+    #[test]
+    fn test_every_command_has_a_json_row_or_an_exemption() {
+        fn leaves(command: &Command, path: &[&str], out: &mut std::collections::BTreeSet<String>) {
+            let children: Vec<&Command> = command
+                .get_subcommands()
+                .filter(|sub| !sub.is_hide_set())
+                .collect();
+            if children.is_empty() {
+                out.insert(path.join(" "));
+            }
+            for child in children {
+                let mut next = path.to_vec();
+                next.push(child.get_name());
+                leaves(child, &next, out);
+            }
+        }
+        let cli = build_cli();
+        let mut found = std::collections::BTreeSet::new();
+        for top in cli.get_subcommands().filter(|sub| !sub.is_hide_set()) {
+            leaves(top, &[top.get_name()], &mut found);
+        }
+        assert!(found.len() > 40, "walked only {found:?}");
+
+        let rows: std::collections::BTreeSet<String> = json_table::ROWS
+            .iter()
+            .map(|row| row.path.to_string())
+            .collect();
+        let exempt: std::collections::BTreeSet<String> = json_table::EXEMPT
+            .iter()
+            .map(|(path, reason)| {
+                assert!(!reason.is_empty(), "{path}: an exemption needs a reason");
+                path.to_string()
+            })
+            .collect();
+        assert_eq!(rows.len(), json_table::ROWS.len(), "duplicate row paths");
+        assert!(
+            rows.is_disjoint(&exempt),
+            "both a row and exempt: {:?}",
+            rows.intersection(&exempt).collect::<Vec<_>>()
+        );
+        let covered: std::collections::BTreeSet<String> = rows.union(&exempt).cloned().collect();
+        let missing: Vec<&String> = found.difference(&covered).collect();
+        let stale: Vec<&String> = covered.difference(&found).collect();
+        assert!(
+            missing.is_empty() && stale.is_empty(),
+            "the CLI and crates/wsp/tests/json_contract/table.rs disagree.\n  \
+             commands with no row and no exemption: {missing:?}\n  \
+             entries for commands that no longer exist: {stale:?}\n  \
+             Give each new command a row in ROWS (a success invocation and an \
+             error invocation, both under --json) or an EXEMPT entry with a \
+             reason; delete entries for removed commands."
+        );
     }
 
     #[test]

@@ -37,6 +37,12 @@ Principles that guide wsp's design. When tenets conflict, higher-ranked tenets w
 1. **Self-discoverable.** An agent dropped into a workspace can discover and operate wsp without human guidance.
 2. **Safe to explore.** Read-only commands have no side effects. Destructive operations require explicit opt-in.
 3. **Structured output is the contract.** Every command supports `--json`. Agents never scrape terminal output.
+   Under `--json`, stdout is exactly one JSON value: a typed object on success,
+   `{"error": "..."}` on failure (usage errors included), with exit code 0, 1
+   or 2 (usage error, or a paused `sync`). stderr may carry progress text, never
+   JSON. The exceptions (`whatsnew`, `completion`, `help`, `setup`, `init`, `template export --stdout`) are
+   registered with reasons in `crates/wsp/tests/json_contract/table.rs`, which
+   fails when a command has neither a row nor an exemption.
 
 ## Human Use
 
