@@ -34,6 +34,18 @@ Cloning git@github.com:acme/api-gateway.git...
 Registered github.com/acme/api-gateway
 ```
 
+A repository is identified as `<host>/<owner>/<repo>`, so local paths
+(`/srv/demo.git`, `./demo`, `~/demo`, `C:\demo`, `file://...`) are refused with
+an error. To use a local bare repository, register a placeholder hosted URL and
+map it to the path with Git's `url.<base>.insteadOf`; wsp keeps the
+placeholder as the registered URL and the clone's `origin`, and only Git's
+connection changes (see `wsp repo add` below):
+
+```
+$ git config --global url."/srv/git/".insteadOf "git@local.test:me/"
+$ wsp registry add git@local.test:me/demo.git
+```
+
 ### `wsp registry ls`
 
 List all registered repositories.

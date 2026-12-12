@@ -1,0 +1,5 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797117206, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.00536, "o", "$ wsp registry add /srv/git/demo.git\r\n"]
+[0.619392, "o", "Error: local paths are not supported: \"/srv/git/demo.git\". wsp identifies \r\nrepos as <host>/<owner>/<repo>, which a path does not have. Use a hosted URL, \r\nor register a placeholder such as git@local.test:me/demo.git and map it to \r\nthe path with git's url.<base>.insteadOf (see docs/usage.md)\r\n"]
+[1.531088, "o", "$ wsp registry add file:///srv/git/demo.git\r\n"]
+[2.143478, "o", "Error: local paths are not supported: \"file:///srv/git/demo.git\". wsp \r\nidentifies repos as <host>/<owner>/<repo>, which a path does not have. Use a \r\nhosted URL, or register a placeholder such as git@local.test:me/demo.git and \r\nmap it to the path with git's url.<base>.insteadOf (see docs/usage.md)\r\n"]

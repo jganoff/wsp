@@ -161,7 +161,7 @@ and it is the point of validating a release. It clones `octocat/Hello-World`
 and `octocat/Spoon-Knife`: small, public, no auth.
 
 That is a choice, not a constraint. `registry add` needs a URL with a host, so
-it rejects local paths (`file://` gives "host cannot be empty" — see #91), but
+it rejects local paths (with a message that points at `url.<base>.insteadOf`), but
 a `git daemon` on localhost satisfies it, and the registry can also be seeded
 directly. Both are hermetic and both are written up in #69 for the e2e suite,
 where flakiness would actually matter.

@@ -65,11 +65,44 @@ impl Parsed {
 }
 
 pub fn parse(raw_url: &str) -> Result<Parsed> {
-    if raw_url.starts_with("git@") {
+    let parsed = if raw_url.starts_with("git@") {
         parse_ssh(raw_url)
     } else {
         parse_https(raw_url)
+    };
+    // Only a failed parse is re-described, so no accepted URL changes meaning
+    // and callers that probe with `.is_ok()` see the same answer as before.
+    parsed.map_err(|e| {
+        if looks_like_local_path(raw_url) {
+            anyhow::anyhow!(
+                "local paths are not supported: \"{raw_url}\". wsp identifies repos as \
+                 <host>/<owner>/<repo>, which a path does not have. Use a hosted URL, or \
+                 register a placeholder such as git@local.test:me/demo.git and map it to \
+                 the path with git's url.<base>.insteadOf (see docs/usage.md)"
+            )
+        } else {
+            e
+        }
+    })
+}
+
+/// True for input that names a place on disk rather than a hosted repo:
+/// absolute, relative, `~`, Windows drive or UNC paths, and `file:` URLs.
+/// scp-style `host:path` and `scheme://host/...` are never matched.
+fn looks_like_local_path(raw: &str) -> bool {
+    let b = raw.as_bytes();
+    if raw.starts_with(['/', '\\', '~']) || raw == "." || raw == ".." {
+        return true;
     }
+    if raw.starts_with("./") || raw.starts_with("../") {
+        return true;
+    }
+    // `C:\x` or `C:/x`: one letter, a colon, then a separator.
+    if b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && matches!(b[2], b'/' | b'\\') {
+        return true;
+    }
+    raw.get(..5)
+        .is_some_and(|p| p.eq_ignore_ascii_case("file:"))
 }
 
 fn parse_ssh(raw: &str) -> Result<Parsed> {
@@ -270,6 +303,75 @@ mod tests {
                     assert_eq!(got.host, host, "{}", name);
                     assert_eq!(got.owner, owner, "{}", name);
                     assert_eq!(got.repo, repo, "{}", name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn local_paths_get_one_clear_error() {
+        let local = [
+            "/abs/demo.git",
+            "/",
+            "./x",
+            "../demo.git",
+            "..",
+            ".",
+            "~/x",
+            "~user/x.git",
+            "\\\\server\\share\\repo.git",
+            "\\x",
+            "C:\\x\\repo.git",
+            "c:/x/repo.git",
+            "file:///srv/git/demo.git",
+            "file://localhost/srv/git/demo.git",
+            "FILE:///srv/git/demo.git",
+            "file:relative/demo.git",
+        ];
+        for raw in local {
+            let msg = parse(raw).expect_err(raw).to_string();
+            assert!(
+                msg.starts_with("local paths are not supported"),
+                "{raw}: {msg}"
+            );
+            assert!(msg.contains("insteadOf"), "{raw}: {msg}");
+        }
+    }
+
+    #[test]
+    fn hosted_urls_are_not_mistaken_for_local_paths() {
+        // (input, parses?) Every one must keep its pre-existing outcome and
+        // never produce the local-path message.
+        let cases = [
+            ("git@host:a/b.git", true),
+            ("git@host:/abs/path", false),
+            ("git@host:a/b/c.git", true),
+            ("ssh://git@host/a/b.git", true),
+            ("ssh://git@host:2222/a/b.git", true),
+            ("https://host/a/b.git", true),
+            ("http://host/a/b", true),
+            ("git://host/a/b.git", true),
+            ("host:path", false),
+            ("host:a/b", false),
+            ("hostname:/abs/path", false),
+            ("user@host:a/b", false),
+            ("github.com/a/b", false),
+            ("demo.git", false),
+            ("", false),
+            ("c:x", false),
+            ("cc:/x/y", false),
+            ("https://", false),
+            ("https://host/onlyone", false),
+        ];
+        for (raw, ok) in cases {
+            match parse(raw) {
+                Ok(_) => assert!(ok, "{raw:?} should not parse"),
+                Err(e) => {
+                    assert!(!ok, "{raw:?} should parse: {e}");
+                    assert!(
+                        !e.to_string().starts_with("local paths"),
+                        "{raw:?} wrongly called local: {e}"
+                    );
                 }
             }
         }
