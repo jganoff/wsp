@@ -1,6 +1,6 @@
-//! State written by a newer wsp: this wsp keeps what it does not understand.
-//! Runs against the real binary, because the round trip meets the files only
-//! in the commands.
+//! State written by a newer wsp: this wsp keeps what it does not understand and
+//! refuses to rewrite what it cannot read. Both run against the real binary,
+//! because the guard and the round trip meet only in the commands.
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -89,4 +89,40 @@ fn config_set_keeps_keys_a_newer_wsp_added() {
         written.contains("future_setting:") && written.contains("keep: me"),
         "unknown key was dropped:\n{written}"
     );
+}
+
+#[test]
+fn describe_by_name_refuses_metadata_from_a_newer_wsp() {
+    let fx = Fixture::new("version: 99\nfuture_field: keep\n", "");
+    let before = fs::read(&fx.metadata).unwrap();
+
+    let out = fx.wsp(&["describe", "other", "--", "hello"]);
+
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("workspace metadata version 99 is unsupported"),
+        "stderr: {}",
+        stderr(&out)
+    );
+    assert_eq!(
+        fs::read(&fx.metadata).unwrap(),
+        before,
+        "file was rewritten"
+    );
+}
+
+#[test]
+fn config_set_refuses_a_config_from_a_newer_wsp() {
+    let fx = Fixture::new("", "version: 99\nfuture_setting: keep\n");
+    let before = fs::read(fx.config()).unwrap();
+
+    let out = fx.wsp(&["config", "set", "branch-prefix", "feat"]);
+
+    assert!(!out.status.success());
+    assert!(
+        stderr(&out).contains("invalid global configuration"),
+        "stderr: {}",
+        stderr(&out)
+    );
+    assert_eq!(fs::read(fx.config()).unwrap(), before, "file was rewritten");
 }

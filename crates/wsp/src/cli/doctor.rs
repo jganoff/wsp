@@ -632,27 +632,19 @@ fn check_head_resolves(
 /// G2. Config version skew.
 fn check_config_version(cfg: &config::Config, checks: &mut Vec<DoctorCheck>) {
     let _progress = wsp_core::progress::Progress::start("Checking config version");
-    if cfg.version > config::CURRENT_CONFIG_VERSION {
+    if let Err(err) = config::ensure_supported_version(cfg.version) {
         checks.push(DoctorCheck {
             scope: "global".into(),
             check: "config-version".into(),
             status: CheckStatus::Warn,
-            message: format!(
-                "config version {} is newer than supported version {}",
-                cfg.version,
-                config::CURRENT_CONFIG_VERSION
-            ),
+            message: err.to_string(),
             fixable: false,
             details: Some(serde_json::json!({
                 "config_version": cfg.version,
                 "supported_version": config::CURRENT_CONFIG_VERSION,
             })),
         });
-        wsp_core::progress::eprintln!(
-            "  ⚠ config version {} is newer than supported version {}",
-            cfg.version,
-            config::CURRENT_CONFIG_VERSION
-        );
+        wsp_core::progress::eprintln!("  ⚠ {err}");
     } else {
         checks.push(DoctorCheck {
             scope: "global".into(),
@@ -714,27 +706,19 @@ fn check_metadata_version(
     checks: &mut Vec<DoctorCheck>,
 ) {
     let _progress = wsp_core::progress::Progress::start("Checking workspace metadata version");
-    if meta.version > workspace::CURRENT_METADATA_VERSION {
+    if let Err(err) = workspace::ensure_supported_metadata_version(meta.version) {
         checks.push(DoctorCheck {
             scope: ws_scope.into(),
             check: "metadata-version".into(),
             status: CheckStatus::Warn,
-            message: format!(
-                "metadata version {} is newer than supported version {}",
-                meta.version,
-                workspace::CURRENT_METADATA_VERSION
-            ),
+            message: err.to_string(),
             fixable: false,
             details: Some(serde_json::json!({
                 "metadata_version": meta.version,
                 "supported_version": workspace::CURRENT_METADATA_VERSION,
             })),
         });
-        wsp_core::progress::eprintln!(
-            "  ⚠ metadata version {} is newer than supported version {}",
-            meta.version,
-            workspace::CURRENT_METADATA_VERSION
-        );
+        wsp_core::progress::eprintln!("  ⚠ {err}");
     } else {
         checks.push(DoctorCheck {
             scope: ws_scope.into(),

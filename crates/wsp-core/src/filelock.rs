@@ -8,7 +8,7 @@ use fs2::FileExt;
 
 use crate::config::Config;
 use crate::template::{self, Template};
-use crate::workspace::{Metadata, load_metadata, save_metadata};
+use crate::workspace::{Metadata, load_metadata, load_metadata_for_update, save_metadata};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_INTERVAL: Duration = Duration::from_millis(50);
@@ -114,7 +114,7 @@ where
     F: FnOnce(&mut Config) -> Result<()>,
 {
     let _lock = FileLock::acquire(config_path, DEFAULT_TIMEOUT)?;
-    let mut cfg = Config::load_from(config_path)?;
+    let mut cfg = Config::load_for_update(config_path)?;
     f(&mut cfg)?;
     cfg.save_to(config_path)?;
     Ok(cfg)
@@ -129,7 +129,7 @@ where
     A: FnOnce(&Config) -> Result<()>,
 {
     let _lock = FileLock::acquire(config_path, DEFAULT_TIMEOUT)?;
-    let mut cfg = Config::load_from(config_path)?;
+    let mut cfg = Config::load_for_update(config_path)?;
     f(&mut cfg)?;
     cfg.save_to(config_path)?;
     after_save(&cfg)?;
@@ -152,7 +152,7 @@ where
 {
     let metadata_path = ws_dir.join(".wsp.yaml");
     let _lock = FileLock::acquire(&metadata_path, DEFAULT_TIMEOUT)?;
-    let mut meta = load_metadata(ws_dir)?;
+    let mut meta = load_metadata_for_update(ws_dir)?;
     f(&mut meta)?;
     save_metadata(ws_dir, &meta)?;
     Ok(meta)
@@ -168,7 +168,7 @@ where
 {
     let metadata_path = ws_dir.join(".wsp.yaml");
     let _lock = FileLock::acquire(&metadata_path, DEFAULT_TIMEOUT)?;
-    let mut meta = load_metadata(ws_dir)?;
+    let mut meta = load_metadata_for_update(ws_dir)?;
     f(&mut meta)?;
     save_metadata(ws_dir, &meta)?;
     after_save(&meta)?;
@@ -592,5 +592,94 @@ mod tests {
         assert_eq!(got["future_template"], value("[x]"));
         assert_eq!(got["repos"][0]["future_repo"], value("7"));
         assert_eq!(got["config"]["future_config"], value("on"));
+    }
+
+    #[test]
+    fn with_config_refuses_a_newer_version_and_leaves_the_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.yaml");
+        fs::write(&path, "version: 99\nfuture_setting: 1\n").unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let mut ran = false;
+        let err = with_config(&path, |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("global configuration version 99 is unsupported"),
+            "{err:#}"
+        );
+        assert!(!ran, "the modification must not run on a refused file");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn with_metadata_refuses_a_newer_version_and_leaves_the_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wsp.yaml");
+        fs::write(
+            &path,
+            "version: 99\nname: ws\nbranch: ws\ncreated: 2024-01-01T00:00:00Z\nrepos: {}\nfuture: 1\n",
+        )
+        .unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let mut ran = false;
+        let err = with_metadata(tmp.path(), |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+        let err_after_save =
+            with_metadata_after_save(tmp.path(), |_| Ok(()), |_| Ok(())).unwrap_err();
+
+        for e in [&err, &err_after_save] {
+            assert!(
+                e.to_string()
+                    .contains("workspace metadata version 99 is unsupported"),
+                "{e:#}"
+            );
+        }
+        assert!(!ran, "the modification must not run on a refused file");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    /// A caller that loaded under its own lock and saves directly is held to
+    /// the same rule, because the value it saves still names the newer version.
+    #[test]
+    fn saving_a_newer_version_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        let cfg_path = tmp.path().join("config.yaml");
+
+        let cfg = Config {
+            version: 99,
+            ..Default::default()
+        };
+        assert!(cfg.save_to(&cfg_path).is_err());
+        assert!(!cfg_path.exists());
+
+        let meta = Metadata {
+            version: 99,
+            name: "ws".into(),
+            branch: "ws".into(),
+            repos: BTreeMap::new(),
+            registry_urls: BTreeMap::new(),
+            created: Utc::now(),
+            description: None,
+            last_used: None,
+            created_from: None,
+            dirs: BTreeMap::new(),
+            config: None,
+            setup_commands: BTreeMap::new(),
+            extra: Default::default(),
+        };
+        assert!(save_metadata(&ws, &meta).is_err());
+        assert!(!ws.join(".wsp.yaml").exists());
     }
 }

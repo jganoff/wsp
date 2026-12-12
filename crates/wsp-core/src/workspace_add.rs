@@ -94,7 +94,7 @@ pub fn existing(
         crate::progress::Progress::start(format!("Checking existing clone for {identity}"));
     let _lock =
         filelock::FileLock::acquire(&ws.join(workspace::METADATA_FILE), Duration::from_secs(30))?;
-    let mut meta = workspace::load_metadata(ws)?;
+    let mut meta = workspace::load_metadata_for_update(ws)?;
     if let Some(result) = member_with_lock_state(ws, identity, requested_branch, true)? {
         return Ok(Some(result));
     }
@@ -368,7 +368,7 @@ pub fn add(
             &ws.join(workspace::METADATA_FILE),
             Duration::from_secs(30),
         )?;
-        let mut meta = workspace::load_metadata(ws)?;
+        let mut meta = workspace::load_metadata_for_update(ws)?;
         if branch(&meta, requested_branch) != intended_branch {
             bail!("workspace branch changed during clone; retry the add");
         }

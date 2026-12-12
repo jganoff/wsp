@@ -17,6 +17,15 @@ use crate::workspace_add;
 
 pub const CURRENT_METADATA_VERSION: u32 = 0;
 
+/// Refuses workspace metadata written by a newer wsp. Every caller that would
+/// rewrite the file, and the commands that gate on it, share this message.
+pub fn ensure_supported_metadata_version(version: u32) -> Result<()> {
+    if version > CURRENT_METADATA_VERSION {
+        bail!("workspace metadata version {version} is unsupported; upgrade wsp");
+    }
+    Ok(())
+}
+
 fn default_version() -> u32 {
     CURRENT_METADATA_VERSION
 }
@@ -179,9 +188,9 @@ pub fn validate_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// Loads workspace metadata, warning when it comes from a newer wsp. For read-only use.
 pub fn load_metadata(ws_dir: &Path) -> Result<Metadata> {
-    let data = crate::util::read_yaml_file(&ws_dir.join(METADATA_FILE))?;
-    let m: Metadata = serde_yaml_ng::from_str(&data)?;
+    let m = read_metadata_file(ws_dir)?;
     if m.version > CURRENT_METADATA_VERSION {
         crate::progress::eprintln!(
             "warning: .wsp.yaml has version {}, but this wsp only supports version {}. Some fields may be ignored.",
@@ -189,6 +198,19 @@ pub fn load_metadata(ws_dir: &Path) -> Result<Metadata> {
             CURRENT_METADATA_VERSION
         );
     }
+    Ok(m)
+}
+
+/// Loads workspace metadata for a read-modify-write, refusing a newer wsp's file.
+pub fn load_metadata_for_update(ws_dir: &Path) -> Result<Metadata> {
+    let m = read_metadata_file(ws_dir)?;
+    ensure_supported_metadata_version(m.version)?;
+    Ok(m)
+}
+
+fn read_metadata_file(ws_dir: &Path) -> Result<Metadata> {
+    let data = crate::util::read_yaml_file(&ws_dir.join(METADATA_FILE))?;
+    let m: Metadata = serde_yaml_ng::from_str(&data)?;
     for (identity, dir_name) in &m.dirs {
         // A stale override cannot affect path resolution because `dir_name`
         // consults `dirs` only for a current member. Keep loading it so
@@ -319,6 +341,7 @@ pub(crate) fn save_metadata_before_persist<F>(
 where
     F: FnOnce() -> Result<()>,
 {
+    ensure_supported_metadata_version(m.version)?;
     let data = serde_yaml_ng::to_string(m)?;
     let mut tmp =
         tempfile::NamedTempFile::new_in(ws_dir).context("creating temp file for atomic save")?;
