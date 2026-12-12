@@ -2,6 +2,53 @@
 
 All notable changes to this project will be documented in this file.
 
+## [0.23.0] - 2026-12-10
+
+### Features
+
+- *(install)* Add a Linux shell installer (#219)
+- Recognise a squash-merged branch after the target moved on (#223)
+- *(progress)* Show compact concurrent repository rows (#212)
+- *(progress)* Isolate parallel git output and preserve native interaction (#240)
+- *(config)* Make wsp settings easier to discover and scope (#242)
+
+### Bug Fixes
+
+- *(progress)* Show live feedback during slow git operations (#205)
+- *(progress)* Expose workspace lifecycle and filesystem waits (#206)
+- *(progress)* Name slow reads and setup preparation (#207)
+- *(progress)* Unify compact completion and activity bars (#208)
+- *(pager)* Skip whatsnew pager for one-screen output (#211)
+- *(release)* Preserve finalized changelog history (#218)
+- Scrub inherited git routing variables for exec and setup commands (#222)
+- Reuse cached objects during fetch and show slow phases (#225)
+- Let doctor --fix record a clone's changed origin identity (#230)
+
+### Documentation
+
+- Make README user-first (#231)
+
+### Miscellaneous
+
+- Bump pinned toolchain to 1.100.0 (#235)
+
+### Build
+
+- *(deps)* Bump the actions group (#221)
+- *(deps)* Bump the actions group across 1 directory with 2 updates (#227)
+- *(deps)* Bump taiki-e/install-action from 2.90.1 to 2.90.5 in the actions group across 1 directory (#229)
+
+### Ci
+
+- Harden three flaky test-linux and test-cross steps (#233)
+- Ignore unmaintained-crate advisories for unsafe-libyaml and chrono (#236)
+- Update install-action and unblock macOS checks (#239)
+
+### Deps
+
+- Update rustix to 1.1.6 for RUSTSEC-2026-0486 (#234)
+- Update url to 2.5.9 for RUSTSEC-2026-0592 (#237)
+
 ## [0.22.0] - 2026-10-07
 
 ### Bug Fixes
