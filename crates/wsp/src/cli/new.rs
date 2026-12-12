@@ -104,6 +104,18 @@ pub fn cmd() -> Command {
         )
 }
 
+/// The repo list of an existing workspace, as an implicit template.
+///
+/// The user named a workspace, not a template, so the source's `AGENTS.md`
+/// content stays behind: it opens with the source's own name, and seeding it
+/// would also trigger the warning about template-supplied agent instructions.
+fn repos_of_workspace(paths: &Paths, ws_name: &str) -> Result<template::Template> {
+    Ok(template::Template {
+        agent_md: None,
+        ..template::from_workspace(paths, ws_name)?
+    })
+}
+
 pub fn run(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     let branch_override = matches.get_one::<String>("branch").map(|s| s.as_str());
     let ws_name_arg = matches.get_one::<String>("workspace");
@@ -188,7 +200,7 @@ pub fn run(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
 
     // Add repos from existing workspace (-w)
     if let Some(source_ws) = from_workspace {
-        let tmpl = template::from_workspace(paths, source_ws)?;
+        let tmpl = repos_of_workspace(paths, source_ws)?;
 
         template::auto_register(&tmpl, &mut cfg, paths)?;
 
@@ -240,7 +252,7 @@ pub fn run(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         if let Ok(ws_dir) = workspace::detect(&cwd) {
             let meta = workspace::load_metadata(&ws_dir)?;
             let source_name = &meta.name;
-            let tmpl = template::from_workspace(paths, source_name)?;
+            let tmpl = repos_of_workspace(paths, source_name)?;
 
             template::auto_register(&tmpl, &mut cfg, paths)?;
 
