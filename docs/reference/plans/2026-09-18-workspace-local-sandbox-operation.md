@@ -1,7 +1,10 @@
 # Workspace-local operation in isolated sandboxes
 
-**Status:** Implementation in progress. This document retains the original
-design rationale, scope boundaries, and acceptance gates.
+**Status:** Implemented (#189 and follow-ups), with the gaps listed under
+[Implementation status](#implementation-status). The rest of this document
+retains the original design rationale, scope boundaries, and acceptance gates;
+where it differs from the code, the code and `docs/ARCHITECTURE.md` describe
+the present.
 **Date:** 2026-09-18
 **Author:** Astra, at the maintainer's request
 **Issue:** [#168](https://github.com/jganoff/wsp/issues/168)
@@ -672,3 +675,69 @@ Implementation gates requiring an explicit design resolution if unmet:
 
 These are targeted gates for the relevant phases, not reasons to block the
 independent mounted-path and read-only work already understood.
+
+## Implementation status
+
+Checked by reading the code and tests on `main` (v0.23.0) and by running
+`cargo test --workspace` (all tests pass; the Bubblewrap fixtures in
+`workspace_local.rs` skip themselves when user namespaces are unavailable, so
+whether they ran in that environment was not established). CI-only jobs and
+the macOS and Windows scripts were not run.
+
+**Present in code, with tests that cover it**
+
+- Invocation context before global paths, detected root authoritative,
+  explicit different workspace name not redirected (`context.rs`;
+  `explicit_matching_name_updates_mounted_root_but_different_name_fails`).
+- Global-state classification without creating anything
+  (`config.rs::Availability`, `GlobalCapabilities`); corrupt config fails
+  before mutation; permission-denied store tolerated
+  (`corrupt_global_config_fails_before_local_mutation_*`,
+  `workspace_local_mutation_tolerates_a_permission_denied_global_store`).
+- Portable reads leave workspace and global state unchanged
+  (`portable_reads_leave_workspace_and_global_state_unchanged`); reads from a
+  read-only bind mount (Linux, Bubblewrap).
+- Direct-origin transport (`crates/wsp/src/transport.rs`, not
+  `wsp-core` as drafted): no fallback after a mirror failure, wrong-identity
+  mirror rejected, unsafe refspecs rejected, `repo rm` blocked when refresh
+  fails.
+- Local add with staging, exclusive publication, adoption and membership-first
+  idempotency; crash-barrier tests for kills at each add stage
+  (`workspace_crash.rs`, `cargo run -p xtask -- crash-tests`); doctor reports
+  leftover `.wsp-add-*` staging (`check_add_staging`).
+- Return-to-host transitions in one sequence
+  (`workspace_local_p0_release_journey_preserves_authorities_across_contexts`,
+  `host_mixed_add_only_registers_and_mirrors_genuinely_new_members`,
+  `host_doctor_and_fix_preserve_an_unregistered_workspace_local_clone`,
+  `same_basename_members_keep_their_mapping_across_host_operations`).
+- Output context and transport fields have samples; the isolated-use section
+  is in `agentmd.rs` and the generated skill; `--template` is rejected in
+  local mode; the tenet exception is in `docs/design-tenets.md`.
+- Smoke coverage of an isolated add on the host path in `smoke.sh` and
+  `smoke.ps1`; enforced-confinement scripts `confinement.sh` and
+  `confinement.ps1` exist and are wired into the `test-cross` job in `ci.yml`
+  for macOS and Windows; Linux CI requires Bubblewrap.
+
+**Differs from the plan**
+
+- `doctor --fix` works inside an isolated workspace (workspace-owned repairs
+  only, documented in `docs/usage.md`); the plan deferred it.
+
+**Not verified, or not found**
+
+- Exclusive publication on Windows (`workspace_add.rs::publish_exclusive`)
+  checks that the destination is absent and then renames. The plan rules out
+  check-then-rename, because Windows can replace an empty destination created
+  in between. Linux and macOS use a no-replace rename.
+- No test was found that races two real `wsp repo add` processes (same or
+  different identity), or an add against a concurrent describe or remove.
+  Only the exclusive-rename unit test and the crash-barrier interruptions
+  cover that axis.
+- #170 compatibility of fixed directory mappings: #170 is still open and
+  nothing here shows old versions leave the mappings alone.
+- Whether `docs/` help topics (`cli/help.rs`) describe the runtime policy.
+- Whether the macOS and Windows confinement scripts and the Windows
+  smoke journey pass; they run only in CI.
+- The full verification matrix (every axis on three operating systems) was
+  not audited item by item.
+
