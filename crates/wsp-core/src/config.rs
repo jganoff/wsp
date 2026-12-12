@@ -9,6 +9,10 @@ use serde::{Deserialize, Serialize};
 
 pub const CURRENT_CONFIG_VERSION: u32 = 0;
 
+/// Keys a struct does not model, kept verbatim so a read-modify-write by this
+/// wsp does not drop a field a newer wsp added to the same file.
+pub type UnknownKeys = BTreeMap<String, serde_yaml_ng::Value>;
+
 fn default_version() -> u32 {
     CURRENT_CONFIG_VERSION
 }
@@ -23,6 +27,9 @@ pub struct RepoEntry {
     pub added: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_commands: Option<Vec<String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: UnknownKeys,
 }
 
 /// Value for an experimental feature: either a boolean toggle or a string mode.
@@ -180,6 +187,13 @@ pub struct ProgressConfig {
     pub mode: Option<crate::git_policy::Mode>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub repos: BTreeMap<String, crate::git_policy::Mode>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: crate::config::UnknownKeys,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -238,6 +252,9 @@ pub struct Config {
     pub advice: Option<BTreeMap<String, bool>>,
     #[serde(default, skip_serializing)]
     pub experimental: Option<ExperimentalConfig>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: UnknownKeys,
 }
 
 impl Config {
@@ -619,6 +636,7 @@ mod tests {
                 url: "git@github.com:user/repo-a.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         cfg.repos.insert(
@@ -627,6 +645,7 @@ mod tests {
                 url: "git@github.com:user/repo-b.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
 

@@ -1979,6 +1979,7 @@ fn check_template_repos_registered(
                                 url: url.clone(),
                                 added: chrono::Utc::now(),
                                 setup_commands: None,
+                                extra: Default::default(),
                             },
                         );
                     }
@@ -2804,6 +2805,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         }
     }
 
@@ -3071,6 +3073,7 @@ mod tests {
                     url: "git@github.com:acme/kept.git".into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -3107,6 +3110,7 @@ mod tests {
                     url: "git@github.com:acme/repo.git".into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -3303,6 +3307,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         let cfg = config::Config {
             repos: std::collections::BTreeMap::from([(
@@ -3311,6 +3316,7 @@ mod tests {
                     url: "git@github.com:acme/known.git".into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -3346,6 +3352,7 @@ mod tests {
                 Some(workspace::WorkspaceRepoRef {
                     r#ref: "release/1.0".into(),
                     url: None,
+                    extra: Default::default(),
                 }),
             )]),
             registry_urls: std::collections::BTreeMap::new(),
@@ -3356,6 +3363,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         // A nonempty ref records the member's requested branch. Doctor must
@@ -3390,6 +3398,7 @@ mod tests {
             ]),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         create_workspace_on_disk(&ws_dir, &meta);
 
@@ -3642,6 +3651,7 @@ mod tests {
                     url: "git@github.com:acme/repo.git".into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -4085,10 +4095,12 @@ mod tests {
             repos: vec![template::TemplateRepo {
                 url: "git@github.com:acme/repo.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         template::save(&paths.templates_dir, "test", &tmpl).unwrap();
 
@@ -4113,10 +4125,12 @@ mod tests {
             repos: vec![template::TemplateRepo {
                 url: "not-a-valid-url".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         template::save(&paths.templates_dir, "bad", &tmpl).unwrap();
 
@@ -4145,10 +4159,12 @@ mod tests {
             repos: vec![template::TemplateRepo {
                 url: "git@github.com:acme/repo.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         template::save(&paths.templates_dir, "test", &tmpl).unwrap();
 
@@ -4159,6 +4175,7 @@ mod tests {
                     url: "git@github.com:acme/repo.git".into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -4185,10 +4202,12 @@ mod tests {
             repos: vec![template::TemplateRepo {
                 url: "git@github.com:acme/repo.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         template::save(&paths.templates_dir, "test", &tmpl).unwrap();
 
@@ -4229,6 +4248,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         create_workspace_on_disk(&ws_dir, &meta);
 
@@ -4268,6 +4288,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(), // Missing collision entries!
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         create_workspace_on_disk(&ws_dir, &meta);
 
@@ -4308,6 +4329,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         create_workspace_on_disk(&ws_dir, &meta);
 
@@ -4361,6 +4383,7 @@ mod tests {
             ]),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         create_workspace_on_disk(&ws_dir, &meta);
 

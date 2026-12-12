@@ -31,6 +31,9 @@ pub struct WorkspaceRepoRef {
     pub r#ref: String,
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub url: Option<String>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: crate::config::UnknownKeys,
 }
 
 /// Workspace metadata stored in `.wsp.yaml`.
@@ -64,6 +67,9 @@ pub struct Metadata {
     /// Per-repo setup command overrides for this workspace, keyed by repo identity.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub setup_commands: BTreeMap<String, Vec<String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: crate::config::UnknownKeys,
 }
 
 impl Metadata {
@@ -483,6 +489,7 @@ fn create_inner(opts: &CreateInnerOpts) -> Result<()> {
             Some(WorkspaceRepoRef {
                 r#ref: String::new(),
                 url,
+                extra: Default::default(),
             }),
         );
     }
@@ -503,6 +510,7 @@ fn create_inner(opts: &CreateInnerOpts) -> Result<()> {
         dirs: dirs.clone(),
         config: None,
         setup_commands: std::collections::BTreeMap::new(),
+        extra: Default::default(),
     };
 
     for (index, identity) in opts.repo_refs.keys().enumerate() {
@@ -1150,6 +1158,7 @@ pub fn rebind_to_origin(ws_dir: &Path, identity: &str) -> Result<(Metadata, Stri
             (!requested.is_empty()).then_some(WorkspaceRepoRef {
                 r#ref: requested,
                 url: None,
+                extra: Default::default(),
             }),
         );
         meta.dirs.remove(identity);
@@ -4754,6 +4763,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         save_metadata(tmp.path(), &meta).unwrap();
@@ -4781,6 +4791,7 @@ mod tests {
                     Some(WorkspaceRepoRef {
                         r#ref: "main".into(),
                         url: None,
+                        extra: Default::default(),
                     }),
                 ),
                 (
@@ -4788,6 +4799,7 @@ mod tests {
                     Some(WorkspaceRepoRef {
                         r#ref: "v1.0".into(),
                         url: None,
+                        extra: Default::default(),
                     }),
                 ),
             ]),
@@ -4799,6 +4811,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         save_metadata(tmp.path(), &meta).unwrap();
@@ -4839,6 +4852,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         save_metadata(tmp.path(), &meta).unwrap();
@@ -5004,6 +5018,7 @@ mod tests {
             dirs: BTreeMap::from([("github.com/acme/api".into(), "C:outside".into())]),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         assert!(metadata.dir_name("github.com/acme/api").is_err());
     }
@@ -5256,6 +5271,7 @@ mod tests {
             dirs: BTreeMap::from([("github.com/acme/utils".into(), "acme-utils".into())]),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         assert_eq!(
             meta.dir_name("github.com/acme/utils").unwrap(),
@@ -5278,6 +5294,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         assert_eq!(meta.dir_name("github.com/acme/utils").unwrap(), "utils");
     }
@@ -7075,6 +7092,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         save_metadata(tmp.path(), &meta).unwrap();
@@ -7131,6 +7149,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         }
     }
 
@@ -8105,6 +8124,7 @@ mod tests {
                         Some(WorkspaceRepoRef {
                             r#ref: "main".into(),
                             url: Some("git@test.local:user/alpha.git".into()),
+                            extra: Default::default(),
                         }),
                     ),
                     ("test.local/user/beta".into(), None),
@@ -8123,6 +8143,7 @@ mod tests {
                     "test.local/user/alpha".into(),
                     vec!["make".into()],
                 )]),
+                extra: Default::default(),
             };
             save_metadata(ws, &meta).unwrap();
 
@@ -8138,6 +8159,7 @@ mod tests {
                         Some(WorkspaceRepoRef {
                             r#ref: "main".into(),
                             url: None,
+                            extra: Default::default(),
                         }),
                         "{}",
                         case.name
@@ -8193,6 +8215,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         save_metadata(ws, &meta).unwrap();
 
@@ -8251,6 +8274,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         save_metadata(ws, &meta).unwrap();
 
@@ -8591,6 +8615,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         // clone_dir's parent is the ws_dir; dir_name falls back to parsed.repo = "repo"
@@ -8630,6 +8655,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         let ws_dir = clone_dir.parent().unwrap();
@@ -8668,6 +8694,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         let ws_dir = clone_dir.parent().unwrap();

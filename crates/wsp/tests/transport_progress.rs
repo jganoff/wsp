@@ -235,6 +235,7 @@ fn terminal_fetch_isolates_concurrent_git_and_animates_while_quiet() {
                 url: upstream.display().to_string(),
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
     }

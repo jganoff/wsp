@@ -584,6 +584,7 @@ mod tests {
                 url: "git@github.com:acme/api.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         cfg.repos.insert(
@@ -592,6 +593,7 @@ mod tests {
                 url: "git@github.com:acme/web.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         cfg.save_to(&paths.config_path).unwrap();
@@ -661,6 +663,7 @@ mod tests {
                 dirs: BTreeMap::new(),
                 config: None,
                 setup_commands: std::collections::BTreeMap::new(),
+                extra: Default::default(),
             };
             save_metadata(&ws_dir, &meta).unwrap();
         }
@@ -703,6 +706,7 @@ mod tests {
                 url: "git@github.com:acme/api.git".to_string(),
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         cfg.save_to(&paths.config_path).unwrap();
@@ -750,6 +754,7 @@ mod tests {
                     "make setup".to_string(),
                     "lefthook install".to_string(),
                 ]),
+                extra: Default::default(),
             },
         );
         cfg.save_to(&paths.config_path).unwrap();
@@ -779,6 +784,7 @@ mod tests {
             repos: vec![wsp_core::template::TemplateRepo {
                 url: "git@github.com:acme/api.git".to_string(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             ..Default::default()
         };
@@ -810,6 +816,7 @@ mod tests {
             repos: vec![wsp_core::template::TemplateRepo {
                 url: "git@github.com:acme/api.git".to_string(),
                 setup_commands: Some(vec!["make setup".to_string()]),
+                extra: Default::default(),
             }],
             ..Default::default()
         };

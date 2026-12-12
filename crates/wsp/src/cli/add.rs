@@ -317,6 +317,7 @@ fn ensure_registered(paths: &Paths, identity: &str, url: &str) -> Result<()> {
                         url: url.into(),
                         added: Utc::now(),
                         setup_commands: None,
+                        extra: Default::default(),
                     });
                 Ok(())
             },

@@ -93,6 +93,7 @@ fn describe_updates_a_mounted_workspace_without_global_state() {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();
@@ -149,6 +150,7 @@ fn empty_workspace(root: &std::path::Path) -> std::path::PathBuf {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();
@@ -897,6 +899,7 @@ fn populated_workspace(root: &std::path::Path) -> std::path::PathBuf {
         Some(workspace::WorkspaceRepoRef {
             r#ref: String::new(),
             url: Some("https://test.local/u/alpha.git".into()),
+            extra: Default::default(),
         }),
     );
     workspace::save_metadata(&workspace_dir, &metadata).unwrap();
@@ -1252,6 +1255,7 @@ fn doctor_fix_converges_in_one_run_when_the_old_identity_is_registered() {
             url: "https://test.local/u/alpha.git".into(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         },
     );
     cfg.save_to(&data.join("config.yaml")).unwrap();
@@ -2415,6 +2419,7 @@ fn new_workspace_carries_registry_names_for_isolated_add() {
             url: url.clone(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         },
     );
     cfg.save_to(&data.join("config.yaml")).unwrap();
@@ -2456,6 +2461,7 @@ fn new_workspace_carries_registry_names_for_isolated_add() {
             url: web_url.clone(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         },
     );
     cfg.save_to(&data.join("config.yaml")).unwrap();
@@ -2584,6 +2590,7 @@ fn doctor_fix_refreshes_capture_with_readable_read_only_registry() {
             url: "https://test.local/u/captured.git".into(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         },
     );
     cfg.save_to(&data.join("config.yaml")).unwrap();
@@ -2630,10 +2637,12 @@ fn one_doctor_fix_captures_template_repos_registered_earlier_in_the_run() {
             repos: vec![wsp_core::template::TemplateRepo {
                 url: url.clone(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         },
     )
     .unwrap();

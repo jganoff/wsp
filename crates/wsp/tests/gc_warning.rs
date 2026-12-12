@@ -33,6 +33,7 @@ fn setup_gcd_workspace(paths: &Paths, name: &str) -> std::path::PathBuf {
         dirs: std::collections::BTreeMap::new(),
         config: None,
         setup_commands: std::collections::BTreeMap::new(),
+        extra: Default::default(),
     };
     workspace::save_metadata(&ws_dir, &meta).unwrap();
 

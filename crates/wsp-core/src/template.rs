@@ -31,6 +31,13 @@ pub struct Template {
     /// stored by content hash so future clones skip the prompt unless commands change.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_commands: Option<Vec<String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: crate::config::UnknownKeys,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -51,6 +58,13 @@ pub struct TemplateConfig {
         alias = "git_config"
     )]
     pub git_config: Option<std::collections::BTreeMap<String, String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: crate::config::UnknownKeys,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -58,6 +72,13 @@ pub struct TemplateRepo {
     pub url: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_commands: Option<Vec<String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: crate::config::UnknownKeys,
 }
 
 impl Template {
@@ -399,6 +420,7 @@ fn template_from_metadata(meta: &workspace::Metadata) -> Result<Template> {
         repos.push(TemplateRepo {
             url,
             setup_commands: None,
+            extra: Default::default(),
         });
     }
     if repos.is_empty() {
@@ -412,6 +434,7 @@ fn template_from_metadata(meta: &workspace::Metadata) -> Result<Template> {
         config: None,
         agent_md: None,
         setup_commands: None,
+        extra: Default::default(),
     })
 }
 
@@ -596,6 +619,7 @@ pub fn from_workspace(paths: &Paths, ws_name: &str) -> Result<Template> {
         repos.push(TemplateRepo {
             url,
             setup_commands: None,
+            extra: Default::default(),
         });
     }
 
@@ -622,6 +646,7 @@ pub fn from_workspace(paths: &Paths, ws_name: &str) -> Result<Template> {
         config: None,
         agent_md,
         setup_commands: None,
+        extra: Default::default(),
     })
 }
 
@@ -675,6 +700,7 @@ pub fn auto_register(tmpl: &Template, cfg: &mut config::Config, paths: &Paths) -
                         url: url.clone(),
                         added: Utc::now(),
                         setup_commands: None,
+                        extra: Default::default(),
                     },
                 );
             }
@@ -690,6 +716,7 @@ pub fn auto_register(tmpl: &Template, cfg: &mut config::Config, paths: &Paths) -
                 url,
                 added: Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
     }
@@ -762,6 +789,7 @@ pub fn add_repos(template: &mut Template, urls: Vec<String>) -> Result<Vec<Strin
             template.repos.push(TemplateRepo {
                 url,
                 setup_commands: None,
+                extra: Default::default(),
             });
         }
     }
@@ -919,15 +947,18 @@ mod tests {
                 TemplateRepo {
                     url: "git@github.com:acme/api-gateway.git".into(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
                 TemplateRepo {
                     url: "git@github.com:acme/user-service.git".into(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             ],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         }
     }
 
@@ -1246,9 +1277,11 @@ created: 2026-03-07T10:00:00Z
                 language_integrations: Some(BTreeMap::from([("go".into(), true)])),
                 sync_strategy: Some("merge".into()),
                 git_config: None,
+                extra: Default::default(),
             }),
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let effective = tmpl.apply_config(&cfg);
@@ -1276,6 +1309,7 @@ created: 2026-03-07T10:00:00Z
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let effective = tmpl.apply_config(&cfg);
@@ -1294,14 +1328,17 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: Some(TemplateConfig {
                 language_integrations: Some(BTreeMap::from([("go".into(), true)])),
                 sync_strategy: Some("merge".into()),
                 git_config: None,
+                extra: Default::default(),
             }),
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let yaml = to_yaml(&tmpl).unwrap();
@@ -1318,6 +1355,7 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             agent_md: Some("# Project Rules\n\nAlways use table-driven tests.".into()),
             ..Default::default()
@@ -1341,10 +1379,12 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let yaml = to_yaml(&tmpl).unwrap();
@@ -1419,6 +1459,7 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             agent_md: Some("# Project Rules\n\nAlways use table-driven tests.".into()),
             ..Default::default()
@@ -1473,9 +1514,11 @@ created: 2026-03-07T10:00:00Z
                     "push.autoSetupRemote".into(),
                     "false".into(),
                 )])),
+                extra: Default::default(),
             }),
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let effective = tmpl.apply_config(&cfg);
@@ -1496,6 +1539,7 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: Some(TemplateConfig {
                 language_integrations: None,
@@ -1504,9 +1548,11 @@ created: 2026-03-07T10:00:00Z
                     ("push.default".into(), "simple".into()),
                     ("rerere.enabled".into(), "false".into()),
                 ])),
+                extra: Default::default(),
             }),
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         let yaml = to_yaml(&tmpl).unwrap();
@@ -1554,9 +1600,11 @@ created: 2026-03-07T10:00:00Z
                             "push.default".into(),
                             "simple".into(),
                         )])),
+                        extra: Default::default(),
                     }),
                     agent_md: None,
                     setup_commands: None,
+                    extra: Default::default(),
                 },
                 expected: true,
             },
@@ -1571,9 +1619,11 @@ created: 2026-03-07T10:00:00Z
                         language_integrations: None,
                         sync_strategy: Some("merge".into()),
                         git_config: None,
+                        extra: Default::default(),
                     }),
                     agent_md: None,
                     setup_commands: None,
+                    extra: Default::default(),
                 },
                 expected: true,
             },
@@ -1587,6 +1637,7 @@ created: 2026-03-07T10:00:00Z
                     config: Some(TemplateConfig::default()),
                     agent_md: None,
                     setup_commands: None,
+                    extra: Default::default(),
                 },
                 expected: false,
             },
@@ -1677,15 +1728,18 @@ created: 2026-03-07T10:00:00Z
                 TemplateRepo {
                     url: "git@github.com:team-a/utils.git".into(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
                 TemplateRepo {
                     url: "git@github.com:team-b/utils.git".into(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             ],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         let err = remove_repos(&mut tmpl, vec!["utils".into()]).unwrap_err();
         assert!(err.to_string().contains("ambiguous"));
@@ -1700,10 +1754,12 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@gitlab.company.com:team/service.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         remove_repos(&mut tmpl, vec!["service".into()]).unwrap();
         assert!(tmpl.repos.is_empty());
@@ -1865,14 +1921,17 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: Some(TemplateConfig {
                 language_integrations: Some(BTreeMap::from([("go".into(), true)])),
                 sync_strategy: None,
                 git_config: None,
+                extra: Default::default(),
             }),
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
 
         unset_config(&mut tmpl, "lang.go").unwrap();
@@ -2067,10 +2126,12 @@ created: 2026-03-07T10:00:00Z
             repos: vec![TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         save(&dir, "dash", &t).unwrap();
 
@@ -2168,6 +2229,7 @@ created: 2026-03-07T10:00:00Z
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         assert_eq!(
             derive_name_from_file(Path::new("dash.wsp.yaml"), &t),
@@ -2183,6 +2245,7 @@ created: 2026-03-07T10:00:00Z
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         assert_eq!(
             derive_name_from_file(Path::new("dash.wsp.yaml"), &t2),

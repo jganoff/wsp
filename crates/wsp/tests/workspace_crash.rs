@@ -210,6 +210,7 @@ fn empty_workspace(root: &std::path::Path) -> std::path::PathBuf {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();

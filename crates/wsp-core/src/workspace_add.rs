@@ -170,6 +170,7 @@ fn record(meta: &mut Metadata, identity: &str, name: &str, requested_branch: &st
             Some(WorkspaceRepoRef {
                 r#ref: requested_branch.into(),
                 url: None,
+                extra: Default::default(),
             })
         },
     );
@@ -474,6 +475,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         workspace::save_metadata(temp.path(), &meta).unwrap();
         temp

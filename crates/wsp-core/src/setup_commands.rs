@@ -331,6 +331,7 @@ mod tests {
                 ),
                 added: chrono::Utc::now(),
                 setup_commands: cmds,
+                extra: Default::default(),
             },
         );
         Config {
@@ -359,6 +360,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands,
+            extra: Default::default(),
         }
     }
 
@@ -367,6 +369,7 @@ mod tests {
             repos: vec![TemplateRepo {
                 url: url.to_string(),
                 setup_commands: cmds,
+                extra: Default::default(),
             }],
             ..Default::default()
         }
@@ -582,6 +585,7 @@ mod tests {
             url: "git@test.local:user/repo.git".into(),
             added: chrono::Utc::now(),
             setup_commands: Some(vec!["make deps".into(), "npm install".into()]),
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&entry).unwrap();
         assert!(yaml.contains("setup_commands"));
@@ -597,6 +601,7 @@ mod tests {
             url: "git@test.local:user/repo.git".into(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&entry).unwrap();
         assert!(!yaml.contains("setup_commands"));
@@ -612,6 +617,7 @@ mod tests {
         let repo = TemplateRepo {
             url: "git@test.local:user/repo.git".into(),
             setup_commands: Some(vec!["task setup".into()]),
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&repo).unwrap();
         assert!(yaml.contains("setup_commands"));
@@ -640,6 +646,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands,
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&meta).unwrap();
         assert!(yaml.contains("setup_commands"));
@@ -664,6 +671,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&meta).unwrap();
         assert!(!yaml.contains("setup_commands"));

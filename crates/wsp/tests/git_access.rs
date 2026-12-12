@@ -80,6 +80,7 @@ impl Fixture {
                     url: URL.into(),
                     added: chrono::DateTime::from_timestamp(0, 0).unwrap(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             hints: Some(false),
