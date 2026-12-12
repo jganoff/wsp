@@ -46,6 +46,7 @@ process-wrap = { version = "10.0.1", default-features = false, features = ["std"
 
 [target.'cfg(unix)'.dev-dependencies]
 filetime = "0.2"
+portable-pty = "0.9"
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
