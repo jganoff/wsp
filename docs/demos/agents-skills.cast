@@ -1,0 +1,5 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797056337, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.013795, "o", "$ ls .claude/skills .agents/skills\r\n"]
+[0.621256, "o", ".agents/skills:\r\nwsp-manage  wsp-new-feature  wsp-report\r\n\r\n.claude/skills:\r\nwsp-manage  wsp-new-feature  wsp-report\r\n"]
+[1.425988, "o", "$ diff -r .claude/skills .agents/skills\r\n"]
+[2.839826, "o", "identical\r\n"]
