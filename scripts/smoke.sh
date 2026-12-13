@@ -499,6 +499,68 @@ else
     bad "access fixture setup failed"
 fi
 
+# Local repositories: a directory on this machine registers by its path, every
+# spelling of it is one repository, the workspace clone looks like a plain clone
+# of that path, and a source that moves is reported rather than guessed at.
+lr_src="$sandbox/local-src"
+lr_bare="$sandbox/local-demo.git"
+lrws="smoke-local-$$"
+if git init -q --initial-branch=main "$lr_src" \
+    && git -C "$lr_src" commit -q --allow-empty -m one \
+    && git clone -q --bare "$lr_src" "$lr_bare" \
+    && git -C "$lr_src" remote add origin "$lr_bare" \
+    && "$WSP" registry add "$lr_bare" >/dev/null 2>&1; then
+    lr_id=$("$WSP" registry ls --json | jq -r '.repos[] | select(.identity | startswith("local/")) | .identity')
+    lr_url=$("$WSP" registry ls --json | jq -r '.repos[] | select(.identity | startswith("local/")) | .url')
+    case "$lr_id" in
+        local/*/local-demo) ok "registry add accepts a local path" ;;
+        *) bad "registry add of a local path gave identity '$lr_id'" ;;
+    esac
+
+    lr_same=1
+    for spelling in "./local-demo.git" "$lr_bare/" "file://$lr_bare" "$sandbox/../$(basename "$sandbox")/local-demo.git"; do
+        lr_out=$("$WSP" registry add "$spelling" 2>&1) && lr_same=0
+        printf '%s' "$lr_out" | grep -qF "repo $lr_id already registered" || lr_same=0
+    done
+    [ "$lr_same" -eq 1 ] && [ "$("$WSP" registry ls --json | jq '.repos | length')" = 1 ] \
+        && ok "every spelling of a local path is one repository" \
+        || bad "a spelling of the local path registered a second repository: $lr_out"
+
+    if "$WSP" new "$lrws" local-demo >/dev/null 2>&1 \
+        && lr_clone="$workspaces/$lrws/local-demo" \
+        && [ "$(git -C "$lr_clone" remote)" = "origin" ] \
+        && [ "$(git -C "$lr_clone" remote get-url origin)" = "$lr_url" ]; then
+        ok "local repository clones with its path as origin"
+    else
+        bad "workspace clone of the local repository does not have the path as its only remote"
+    fi
+
+    git -C "$lr_src" commit -q --allow-empty -m two && git -C "$lr_src" push -q origin main
+    if lr_sync=$("$WSP" sync "$lrws" 2>&1) && printf '%s' "$lr_sync" | grep -qF "fast-forwarded"; then
+        ok "sync fast-forwards from a local repository"
+    else
+        bad "sync did not fast-forward from the local repository: $lr_sync"
+    fi
+
+    mv "$lr_bare" "$lr_bare.moved"
+    if "$WSP" sync "$lrws" >/dev/null 2>&1; then
+        bad "sync succeeded after the local repository moved"
+    else
+        lr_doctor="$sandbox/local-doctor.json"
+        "$WSP" doctor --json > "$lr_doctor" 2>/dev/null
+        if jq -e --arg id "$lr_id" '[.checks[] | select(.check == "local-repo-missing" and .status == "warn" and (.message | contains($id)))] | length == 1' "$lr_doctor" >/dev/null; then
+            ok "a moved local repository fails closed and doctor names it"
+        else
+            bad "doctor did not report the moved local repository: $(cat "$lr_doctor")"
+        fi
+    fi
+    mv "$lr_bare.moved" "$lr_bare"
+    "$WSP" rm "$lrws" --force >/dev/null 2>&1 || bad "local repository fixture workspace cleanup failed"
+    "$WSP" registry rm "$lr_id" >/dev/null 2>&1 || bad "local repository fixture cleanup failed"
+else
+    bad "local repository fixture setup failed"
+fi
+
 # Removal and recovery, end to end. Worth smoking rather than trusting to unit
 # tests: this is the one path where a bug loses a user's work, and an --empty
 # workspace exercises all of it without network.
@@ -740,8 +802,7 @@ if [ -n "$EXPECT" ]; then
     fi
 fi
 
-# wsp cannot register a local path — the registry needs a host/user/repo
-# identity and clones over the network — so these steps require connectivity.
+# These steps clone real remotes, so they require connectivity.
 if [ "$OFFLINE" -eq 1 ]; then
     echo
     echo "network: skipped (--offline)"

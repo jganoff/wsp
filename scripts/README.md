@@ -160,11 +160,10 @@ that the current and later batch items remain untouched.
 and it is the point of validating a release. It clones `octocat/Hello-World`
 and `octocat/Spoon-Knife`: small, public, no auth.
 
-That is a choice, not a constraint. `registry add` needs a URL with a host, so
-it rejects local paths (with a message that points at `url.<base>.insteadOf`), but
-a `git daemon` on localhost satisfies it, and the registry can also be seeded
-directly. Both are hermetic and both are written up in #69 for the e2e suite,
-where flakiness would actually matter.
+That is a choice, not a constraint. `registry add` accepts a local bare
+repository, which is what the offline half uses, and a `git daemon` on
+localhost also works. Both are hermetic and both are written up in #69 for the
+e2e suite, where flakiness would actually matter.
 
 Start with `--offline` / `-Offline` on a new platform. It is fast and separates
 "does this binary run at all" from "does the whole workflow work".
