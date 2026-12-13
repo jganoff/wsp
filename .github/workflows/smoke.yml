@@ -22,7 +22,61 @@ on:
         type: string
 
 jobs:
+  # Generates wsp-installer.sh for the Linux legs below.
+  #
+  # The installer is a global artifact: `build-global-artifacts` produces it,
+  # and it runs in parallel with this workflow, because the `global-artifacts-jobs`
+  # hook only gives us `needs: [plan, build-local-artifacts]`. So it is not in
+  # the `artifacts-*` downloaded here, and polling for it would make the gate
+  # wait on a sibling job. Run the same `dist build --artifacts=global` instead,
+  # over the same archives, with the dist binary `plan` cached for the run.
+  #
+  # The dist binary is x86_64 Linux (built on the plan runner), so this has to
+  # run on an x86_64 runner and the arm64 smoke leg consumes the result: the
+  # installer is a shell script, not a per-arch binary.
+  #
+  # The upload is deliberately not named `artifacts-*`: `host` publishes
+  # everything matching that pattern, and this copy must not reach the release.
+  installer:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+    env:
+      # Same inputs `plan` uses for its tag-flag output in release.yml.
+      TAG_INPUT: ${{ github.event.inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install cached dist
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: cargo-dist-cache
+          path: ~/.cargo/bin/
+      - run: chmod +x ~/.cargo/bin/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: artifacts-*
+          path: target/distrib/
+          merge-multiple: true
+      - name: Build the global artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag_flag=()
+          if [ -n "${TAG_INPUT:-}" ] && [ "$TAG_INPUT" != "dry-run" ]; then
+            tag_flag=("--tag=$TAG_INPUT")
+          fi
+          dist build "${tag_flag[@]}" --artifacts=global --output-format=json > /dev/null
+          test -f target/distrib/wsp-installer.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: smoke-installer
+          path: target/distrib/wsp-installer.sh
+          if-no-files-found: error
+
   smoke:
+    needs: installer
     strategy:
       fail-fast: false
       matrix:
@@ -49,16 +103,37 @@ jobs:
           path: dist/
           merge-multiple: true
 
-      - name: Unpack ${{ matrix.archive }}
+      # The installer exists only on Linux; it is a global artifact, see the
+      # `installer` job.
+      - name: Fetch the installer
+        if: runner.os == 'Linux'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: smoke-installer
+          path: dist/
+
+      # Git Bash on the Windows image has no unzip, and its tar (GNU, from
+      # MSYS) cannot read zip. PowerShell ships Expand-Archive, which does not
+      # depend on what the image happens to install.
+      - name: Unpack ${{ matrix.archive }} (zip)
+        if: endsWith(matrix.archive, '.zip')
+        shell: pwsh
+        run: Expand-Archive -Path "dist/${{ matrix.archive }}" -DestinationPath dist/unpacked
+
+      - name: Unpack ${{ matrix.archive }} (tar.xz)
+        if: endsWith(matrix.archive, '.tar.xz')
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/unpacked
+          tar -xf "dist/${{ matrix.archive }}" -C dist/unpacked
+
+      - name: Locate the binary
         shell: bash
         run: |
           set -euo pipefail
           cd dist
           ls -1
-          case "${{ matrix.archive }}" in
-            *.zip)    unzip -q "${{ matrix.archive }}" -d unpacked ;;
-            *.tar.xz) mkdir -p unpacked && tar -xf "${{ matrix.archive }}" -C unpacked ;;
-          esac
           bin=$(find unpacked -type f \( -name wsp -o -name wsp.exe \) | head -1)
           [ -n "$bin" ] || { echo "::error::no wsp binary inside ${{ matrix.archive }}"; exit 1; }
           abs="$PWD/$bin"

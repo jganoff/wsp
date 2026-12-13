@@ -188,6 +188,13 @@ It is wired in with `global-artifacts-jobs`, not `host-jobs`. That matters:
 race and the tag is created regardless of the outcome. `global-artifacts-jobs`
 inserts upstream, giving `host: needs [..., custom-smoke]`.
 
+On Linux the smoke binary is the one the shell installer installs. The installer
+is a global artifact and the hook gives `smoke` no dependency on the job that
+builds it, so `smoke.yml` has its own `installer` job: it runs the same
+`dist build --artifacts=global` over the run's archives and hands
+`wsp-installer.sh` to the Linux legs. Its upload must not be named `artifacts-*`,
+or `host` would publish it.
+
 Only three of the five build targets have runners, so `aarch64-unknown-linux-gnu`
 and `aarch64-pc-windows-msvc` are built but never smoke-tested.
 
