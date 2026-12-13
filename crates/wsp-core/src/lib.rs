@@ -93,6 +93,7 @@ pub mod git_policy;
 pub mod git_process;
 pub mod giturl;
 pub mod lang;
+pub mod local_path;
 pub mod mirror;
 pub mod output;
 pub mod progress;

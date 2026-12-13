@@ -21,9 +21,16 @@ pub fn add_cmd() -> Command {
         .long_about(
             "Register and bare-clone a repository.\n\n\
              Adds a repo to the global registry and creates a bare mirror clone. Supports \
-             individual URLs or bulk import from a GitHub org/user with --from.",
+             individual URLs or bulk import from a GitHub org/user with --from.\n\n\
+             A URL may also be a path to a repository on this machine (absolute, relative, ~ \
+             or file:). It is registered by its resolved absolute path as local/<hash>/<name>, \
+             so the registration is tied to this machine and to that location.",
         )
-        .arg(Arg::new("url").required_unless_present("from"))
+        .arg(
+            Arg::new("url")
+                .required_unless_present("from")
+                .help("Repository URL or local path"),
+        )
         .arg(
             Arg::new("from")
                 .long("from")
@@ -91,6 +98,10 @@ pub fn rm_cmd() -> Command {
 /// present. SSH URLs (`git@host:org/repo.git`) and plain HTTPS URLs without
 /// credentials are returned unchanged.
 fn strip_url_credentials(url_str: &str) -> (String, bool) {
+    // `C:/x` parses as a URL with scheme `c`; a path has no credentials.
+    if giturl::is_local(url_str) {
+        return (url_str.to_string(), false);
+    }
     if let Ok(mut u) = Url::parse(url_str) {
         let has_creds = !u.username().is_empty() || u.password().is_some();
         if has_creds {
@@ -107,8 +118,15 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         return run_add_from(matches, paths);
     }
 
-    let raw_url = matches.get_one::<String>("url").unwrap();
-    let parsed = giturl::parse(raw_url)?;
+    let raw_url = crate::local_repo::url(matches.get_one::<String>("url").unwrap(), Some(paths))?;
+    let raw_url = &raw_url;
+    let parsed = giturl::parse(raw_url).map_err(|e| {
+        if std::path::Path::new(raw_url).exists() {
+            anyhow::anyhow!("{e}; to register the directory {raw_url:?}, write it as ./{raw_url}")
+        } else {
+            e
+        }
+    })?;
     let identity = parsed.identity();
     let operation = wsp_core::progress::Progress::start(format!("Registering {identity}"));
 
@@ -175,10 +193,12 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         }
     }
 
-    Ok(Output::Mutation(MutationOutput::new(format!(
-        "Registered {}",
-        identity
-    ))))
+    let message = if giturl::is_local(&store_url) {
+        format!("Registered {identity} from {store_url} (this machine only)")
+    } else {
+        format!("Registered {identity}")
+    };
+    Ok(Output::Mutation(MutationOutput::new(message)))
 }
 
 fn run_add_from(matches: &ArgMatches, paths: &Paths) -> Result<Output> {

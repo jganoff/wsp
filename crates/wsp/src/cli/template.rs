@@ -289,7 +289,8 @@ fn run_new(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
 
         let mut repo_urls = Vec::new();
         for rn in &repo_args {
-            let repo_name = giturl::parse_repo_ref(rn);
+            let (repo_name, _) = crate::local_repo::split_repo_arg(rn, Some(paths))?;
+            let repo_name = repo_name.as_str();
             match giturl::resolve(repo_name, &registered) {
                 Ok(id) => {
                     let url = cfg
@@ -298,10 +299,13 @@ fn run_new(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
                         .to_string();
                     repo_urls.push(url);
                 }
-                Err(resolve_err) => match giturl::parse(repo_name) {
-                    Ok(_) => repo_urls.push(repo_name.to_string()),
-                    Err(_) => return Err(resolve_err),
-                },
+                Err(resolve_err) => {
+                    let url = crate::local_repo::url(repo_name, Some(paths))?;
+                    match giturl::parse(&url) {
+                        Ok(_) => repo_urls.push(url),
+                        Err(_) => return Err(resolve_err),
+                    }
+                }
             }
         }
 
@@ -507,7 +511,8 @@ fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
 
     let mut resolved_urls = Vec::new();
     for rn in &repo_args {
-        let repo_name = giturl::parse_repo_ref(rn);
+        let (repo_name, _) = crate::local_repo::split_repo_arg(rn, Some(paths))?;
+        let repo_name = repo_name.as_str();
         match giturl::resolve(repo_name, &registered) {
             Ok(id) => {
                 let url = cfg
@@ -516,10 +521,13 @@ fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
                     .to_string();
                 resolved_urls.push(url);
             }
-            Err(resolve_err) => match giturl::parse(repo_name) {
-                Ok(_) => resolved_urls.push(repo_name.to_string()),
-                Err(_) => return Err(resolve_err),
-            },
+            Err(resolve_err) => {
+                let url = crate::local_repo::url(repo_name, Some(paths))?;
+                match giturl::parse(&url) {
+                    Ok(_) => resolved_urls.push(url),
+                    Err(_) => return Err(resolve_err),
+                }
+            }
         }
     }
 

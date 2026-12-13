@@ -67,11 +67,10 @@ pub fn run(matches: &ArgMatches, context: &InvocationContext) -> Result<Output> 
             );
         }
     }
+    let local_paths = context.paths.as_ref();
     for input in matches.get_many::<String>("repos").into_iter().flatten() {
-        let name = giturl::parse_repo_ref(input);
-        let requested_branch = giturl::parse_repo_ref_branch(input)
-            .unwrap_or("")
-            .to_string();
+        let (name, requested_branch) = crate::local_repo::split_repo_arg(input, local_paths)?;
+        let name = name.as_str();
         let (identity, url) = match giturl::resolve(name, &identities) {
             Ok(id) => {
                 let url = cfg
