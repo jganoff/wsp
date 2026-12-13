@@ -23,7 +23,7 @@ use sha2::{Digest, Sha256};
 use crate::giturl::Parsed;
 
 /// The host component of every local identity. A hosted URL may not use it.
-pub const HOST: &str = "local";
+pub(crate) const HOST: &str = "local";
 
 const HASH_LEN: usize = 12;
 
@@ -55,7 +55,7 @@ fn is_drive_path(raw: &str) -> bool {
 
 /// True when `raw` is an absolute local path in one of the forms the lexical
 /// layer understands.
-pub fn is_absolute(raw: &str) -> bool {
+pub(crate) fn is_absolute(raw: &str) -> bool {
     raw.starts_with('/') || raw.starts_with("\\\\") || is_drive_path(raw)
 }
 
@@ -115,7 +115,7 @@ fn identity_path(stored: &str) -> String {
 /// `_`, runs of dots shrink to one so `..` cannot appear, and leading dots go.
 /// `@` and `:` would otherwise collide with `repo@branch` and `host:path`
 /// parsing, and a separator would split the name into extra components.
-pub fn sanitize_name(name: &str) -> String {
+pub(crate) fn sanitize_name(name: &str) -> String {
     let mut out = String::with_capacity(name.len());
     for c in name.chars() {
         let c = if c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-') {
