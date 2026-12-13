@@ -70,12 +70,21 @@ impl Fixture {
         commit(&work, "one");
         git(&src, &["clone", "-q", "--bare", "work", "demo.git"]);
         git(&work, &["remote", "add", "origin", "../demo.git"]);
-        Self {
+        let f = Self {
             _tmp: tmp,
             root,
             home,
             data,
-        }
+        };
+        // Windows resolves the home directory from the account, not `HOME`, so
+        // the default workspaces dir would be shared between tests.
+        f.ok(&[
+            "config",
+            "set",
+            "workspaces-dir",
+            f.workspaces().to_str().unwrap(),
+        ]);
+        f
     }
 
     fn src(&self) -> PathBuf {
@@ -201,10 +210,11 @@ fn every_spelling_of_one_directory_is_one_identity() {
         dotted,
         "./demo.git".to_string(),
         "../src/demo.git".to_string(),
-        "~/../src/demo.git".to_string(),
     ];
     #[cfg(unix)]
     {
+        // `~` is the account's home directory on Windows, not `HOME`.
+        spellings.push("~/../src/demo.git".to_string());
         let link = f.root.join("link");
         std::os::unix::fs::symlink(f.bare(), &link).unwrap();
         spellings.push(link.display().to_string());
@@ -434,6 +444,7 @@ fn a_path_with_awkward_characters_gets_a_safe_name() {
 #[test]
 fn refused_inputs_say_why_and_write_nothing() {
     let f = Fixture::new();
+    let data_before = tree(&f.data);
     let cases: [(String, &str); 6] = [
         ("./missing.git".into(), "cannot be used"),
         (
@@ -455,7 +466,7 @@ fn refused_inputs_say_why_and_write_nothing() {
         let err = f.fail(&["registry", "add", input]);
         assert!(err.contains(want), "{input}: {err}");
     }
-    assert_eq!(tree(&f.data), Vec::<String>::new(), "data dir was written");
+    assert_eq!(tree(&f.data), data_before, "data dir was written");
     assert_eq!(tree(&f.home), Vec::<String>::new(), "HOME was written");
 }
 
