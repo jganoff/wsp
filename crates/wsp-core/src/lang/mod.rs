@@ -82,6 +82,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         }
     }
 

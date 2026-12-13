@@ -72,12 +72,7 @@ impl InvocationContext {
             Err(err) => return Err(err).context("invalid global configuration"),
         };
         let validation = (|| -> Result<()> {
-            if context.config.version > config::CURRENT_CONFIG_VERSION {
-                bail!(
-                    "global configuration version {} is unsupported; upgrade wsp before using this configuration",
-                    context.config.version
-                );
-            }
+            config::ensure_supported_version(context.config.version)?;
             if let Some(git_config) = &context.config.git_config {
                 for key in git_config.keys() {
                     config::validate_git_config_key(key)?;
@@ -213,12 +208,7 @@ fn detect_workspace(start: &Path) -> Result<Option<(PathBuf, Metadata)>> {
             continue;
         }
         let meta = workspace::load_metadata(directory)?;
-        if meta.version > workspace::CURRENT_METADATA_VERSION {
-            bail!(
-                "workspace metadata version {} is unsupported; upgrade wsp",
-                meta.version
-            );
-        }
+        workspace::ensure_supported_metadata_version(meta.version)?;
         return Ok(Some((directory.to_path_buf(), meta)));
     }
     Ok(None)

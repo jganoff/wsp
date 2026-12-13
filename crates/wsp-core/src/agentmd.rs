@@ -318,6 +318,7 @@ mod tests {
                         Some(WorkspaceRepoRef {
                             r#ref: ref_str.to_string(),
                             url: None,
+                            extra: Default::default(),
                         }),
                     );
                 }
@@ -339,6 +340,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         }
     }
 

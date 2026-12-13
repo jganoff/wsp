@@ -168,6 +168,7 @@ fn register(root: &Path, url: &str) -> Result<()> {
                 url: url.to_owned(),
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         )]),
         ..Default::default()

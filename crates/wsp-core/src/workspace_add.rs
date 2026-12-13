@@ -94,7 +94,7 @@ pub fn existing(
         crate::progress::Progress::start(format!("Checking existing clone for {identity}"));
     let _lock =
         filelock::FileLock::acquire(&ws.join(workspace::METADATA_FILE), Duration::from_secs(30))?;
-    let mut meta = workspace::load_metadata(ws)?;
+    let mut meta = workspace::load_metadata_for_update(ws)?;
     if let Some(result) = member_with_lock_state(ws, identity, requested_branch, true)? {
         return Ok(Some(result));
     }
@@ -170,6 +170,7 @@ fn record(meta: &mut Metadata, identity: &str, name: &str, requested_branch: &st
             Some(WorkspaceRepoRef {
                 r#ref: requested_branch.into(),
                 url: None,
+                extra: Default::default(),
             })
         },
     );
@@ -367,7 +368,7 @@ pub fn add(
             &ws.join(workspace::METADATA_FILE),
             Duration::from_secs(30),
         )?;
-        let mut meta = workspace::load_metadata(ws)?;
+        let mut meta = workspace::load_metadata_for_update(ws)?;
         if branch(&meta, requested_branch) != intended_branch {
             bail!("workspace branch changed during clone; retry the add");
         }
@@ -474,6 +475,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         };
         workspace::save_metadata(temp.path(), &meta).unwrap();
         temp

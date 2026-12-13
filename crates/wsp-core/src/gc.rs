@@ -873,6 +873,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&meta).unwrap();
         fs::write(ws_dir.join(".wsp.yaml"), yaml).unwrap();
@@ -1467,6 +1468,7 @@ mod tests {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         let yaml = serde_yaml_ng::to_string(&meta).unwrap();
         fs::write(ws_dir.join(".wsp.yaml"), yaml).unwrap();

@@ -314,11 +314,13 @@ fn run_new(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
                 .map(|url| tmpl::TemplateRepo {
                     url,
                     setup_commands: None,
+                    extra: Default::default(),
                 })
                 .collect(),
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         }
     };
 

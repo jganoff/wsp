@@ -292,6 +292,7 @@ mod tests {
                 url: "git@test.local:user/repo.git".into(),
                 added: chrono::Utc::now(),
                 setup_commands: Some(vec!["make deps".into()]),
+                extra: Default::default(),
             },
         );
         let cfg = Config {
@@ -430,6 +431,7 @@ mod tests {
                 url: format!("git@test.local:user/{identity}.git"),
                 added: chrono::Utc::now(),
                 setup_commands: Some(vec!["make deps".into()]),
+                extra: Default::default(),
             },
         );
         Config {
@@ -506,6 +508,7 @@ mod tests {
                 url: "git@test.local:user/myrepo.git".into(),
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         let cfg = Config {

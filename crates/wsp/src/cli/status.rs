@@ -285,6 +285,7 @@ mod tests {
             dirs,
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         }
     }
 

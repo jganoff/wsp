@@ -9,6 +9,21 @@ use serde::{Deserialize, Serialize};
 
 pub const CURRENT_CONFIG_VERSION: u32 = 0;
 
+/// Keys a struct does not model, kept verbatim so a read-modify-write by this
+/// wsp does not drop a field a newer wsp added to the same file.
+pub type UnknownKeys = BTreeMap<String, serde_yaml_ng::Value>;
+
+/// Refuses a config file written by a newer wsp. Every caller that would
+/// rewrite the file, and the commands that gate on it, share this message.
+pub fn ensure_supported_version(version: u32) -> Result<()> {
+    if version > CURRENT_CONFIG_VERSION {
+        anyhow::bail!(
+            "global configuration version {version} is unsupported; upgrade wsp before using this configuration"
+        );
+    }
+    Ok(())
+}
+
 fn default_version() -> u32 {
     CURRENT_CONFIG_VERSION
 }
@@ -23,6 +38,9 @@ pub struct RepoEntry {
     pub added: DateTime<Utc>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub setup_commands: Option<Vec<String>>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: UnknownKeys,
 }
 
 /// Value for an experimental feature: either a boolean toggle or a string mode.
@@ -180,6 +198,13 @@ pub struct ProgressConfig {
     pub mode: Option<crate::git_policy::Mode>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub repos: BTreeMap<String, crate::git_policy::Mode>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(
+        flatten,
+        default,
+        skip_serializing_if = "std::collections::BTreeMap::is_empty"
+    )]
+    pub extra: crate::config::UnknownKeys,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -238,6 +263,9 @@ pub struct Config {
     pub advice: Option<BTreeMap<String, bool>>,
     #[serde(default, skip_serializing)]
     pub experimental: Option<ExperimentalConfig>,
+    /// Keys this wsp does not know, written back unchanged.
+    #[serde(flatten, default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub extra: UnknownKeys,
 }
 
 impl Config {
@@ -250,7 +278,27 @@ impl Config {
             .unwrap_or(crate::gc::DEFAULT_RETENTION_DAYS)
     }
 
+    /// Loads the config, warning when it comes from a newer wsp. For read-only use.
     pub fn load_from(path: &Path) -> Result<Config> {
+        let cfg = Self::read(path)?;
+        if cfg.version > CURRENT_CONFIG_VERSION {
+            crate::progress::eprintln!(
+                "warning: config.yaml has version {}, but this wsp only supports version {}. Some fields may be ignored.",
+                cfg.version,
+                CURRENT_CONFIG_VERSION
+            );
+        }
+        Ok(cfg)
+    }
+
+    /// Loads the config for a read-modify-write, refusing one from a newer wsp.
+    pub fn load_for_update(path: &Path) -> Result<Config> {
+        let cfg = Self::read(path)?;
+        ensure_supported_version(cfg.version)?;
+        Ok(cfg)
+    }
+
+    fn read(path: &Path) -> Result<Config> {
         let data = match crate::util::read_yaml_file(path) {
             Ok(data) => data,
             Err(err)
@@ -263,13 +311,6 @@ impl Config {
             Err(err) => return Err(err),
         };
         let mut cfg: Config = serde_yaml_ng::from_str(&data)?;
-        if cfg.version > CURRENT_CONFIG_VERSION {
-            crate::progress::eprintln!(
-                "warning: config.yaml has version {}, but this wsp only supports version {}. Some fields may be ignored.",
-                cfg.version,
-                CURRENT_CONFIG_VERSION
-            );
-        }
 
         // Migrate experimental shell values to top-level fields
         if let Some(ref exp) = cfg.experimental {
@@ -336,6 +377,7 @@ impl Config {
     }
 
     pub fn save_to(&self, path: &Path) -> Result<()> {
+        ensure_supported_version(self.version)?;
         let dir = path.parent().context("config path has no parent")?;
         fs::create_dir_all(dir)?;
 
@@ -619,6 +661,7 @@ mod tests {
                 url: "git@github.com:user/repo-a.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         cfg.repos.insert(
@@ -627,6 +670,7 @@ mod tests {
                 url: "git@github.com:user/repo-b.git".into(),
                 added: now,
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
 

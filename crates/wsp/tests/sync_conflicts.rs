@@ -175,6 +175,7 @@ fn setup() -> Fixture {
                 url: identity_url,
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         )]),
         ..Default::default()
@@ -196,6 +197,7 @@ fn setup() -> Fixture {
             dirs: BTreeMap::from([(IDENTITY.to_string(), REPO_DIR.to_string())]),
             config: None,
             setup_commands: BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();

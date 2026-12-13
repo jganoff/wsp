@@ -112,6 +112,7 @@ impl Fixture {
                     url: "git@test.local:acme/widgets.git".to_string(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -132,6 +133,7 @@ impl Fixture {
                 dirs: BTreeMap::new(),
                 config: None,
                 setup_commands: BTreeMap::new(),
+                extra: Default::default(),
             },
         )
         .unwrap();

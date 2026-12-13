@@ -1491,6 +1491,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         workspace::save_metadata(&ws_dir, &meta).unwrap();
         ws_dir
@@ -1755,8 +1756,10 @@ mod tests {
                     m
                 }),
                 language_integrations: None,
+                extra: Default::default(),
             }),
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
 
         let effective = meta.apply_workspace_config(&global);

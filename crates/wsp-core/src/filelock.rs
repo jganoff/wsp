@@ -8,7 +8,7 @@ use fs2::FileExt;
 
 use crate::config::Config;
 use crate::template::{self, Template};
-use crate::workspace::{Metadata, load_metadata, save_metadata};
+use crate::workspace::{Metadata, load_metadata, load_metadata_for_update, save_metadata};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const RETRY_INTERVAL: Duration = Duration::from_millis(50);
@@ -114,7 +114,7 @@ where
     F: FnOnce(&mut Config) -> Result<()>,
 {
     let _lock = FileLock::acquire(config_path, DEFAULT_TIMEOUT)?;
-    let mut cfg = Config::load_from(config_path)?;
+    let mut cfg = Config::load_for_update(config_path)?;
     f(&mut cfg)?;
     cfg.save_to(config_path)?;
     Ok(cfg)
@@ -129,7 +129,7 @@ where
     A: FnOnce(&Config) -> Result<()>,
 {
     let _lock = FileLock::acquire(config_path, DEFAULT_TIMEOUT)?;
-    let mut cfg = Config::load_from(config_path)?;
+    let mut cfg = Config::load_for_update(config_path)?;
     f(&mut cfg)?;
     cfg.save_to(config_path)?;
     after_save(&cfg)?;
@@ -152,7 +152,7 @@ where
 {
     let metadata_path = ws_dir.join(".wsp.yaml");
     let _lock = FileLock::acquire(&metadata_path, DEFAULT_TIMEOUT)?;
-    let mut meta = load_metadata(ws_dir)?;
+    let mut meta = load_metadata_for_update(ws_dir)?;
     f(&mut meta)?;
     save_metadata(ws_dir, &meta)?;
     Ok(meta)
@@ -168,7 +168,7 @@ where
 {
     let metadata_path = ws_dir.join(".wsp.yaml");
     let _lock = FileLock::acquire(&metadata_path, DEFAULT_TIMEOUT)?;
-    let mut meta = load_metadata(ws_dir)?;
+    let mut meta = load_metadata_for_update(ws_dir)?;
     f(&mut meta)?;
     save_metadata(ws_dir, &meta)?;
     after_save(&meta)?;
@@ -312,6 +312,7 @@ mod tests {
             dirs: BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         };
         save_metadata(ws_dir, &meta).unwrap();
 
@@ -322,6 +323,7 @@ mod tests {
                 Some(WorkspaceRepoRef {
                     r#ref: "v1.0".into(),
                     url: None,
+                    extra: Default::default(),
                 }),
             );
             Ok(())
@@ -348,10 +350,12 @@ mod tests {
             repos: vec![template::TemplateRepo {
                 url: "git@github.com:acme/api.git".into(),
                 setup_commands: None,
+                extra: Default::default(),
             }],
             config: None,
             agent_md: None,
             setup_commands: None,
+            extra: Default::default(),
         };
         template::save(&dir, "test", &tmpl).unwrap();
 
@@ -462,5 +466,220 @@ mod tests {
             "expected thread to acquire lock after release, got: {:?}",
             result.err()
         );
+    }
+
+    fn value(yaml: &str) -> serde_yaml_ng::Value {
+        serde_yaml_ng::from_str(yaml).unwrap()
+    }
+
+    fn read_value(path: &Path) -> serde_yaml_ng::Value {
+        value(&fs::read_to_string(path).unwrap())
+    }
+
+    #[test]
+    fn with_config_keeps_keys_this_wsp_does_not_know() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.yaml");
+        fs::write(
+            &path,
+            "future_setting:\n  nested: [1, 2]\n\
+             progress:\n  mode: native\n  future_progress: x\n\
+             repos:\n  github.com/acme/api:\n    url: git@test.local:acme/api.git\n    added: 2024-01-01T00:00:00Z\n    future_repo_field: [a, b]\n",
+        )
+        .unwrap();
+
+        with_config(&path, |cfg| {
+            cfg.branch_prefix = Some("feat/".into());
+            Ok(())
+        })
+        .unwrap();
+
+        let got = read_value(&path);
+        assert_eq!(got["branch_prefix"], value("feat/"));
+        assert_eq!(got["future_setting"], value("nested: [1, 2]"));
+        assert_eq!(got["progress"]["future_progress"], value("x"));
+        assert_eq!(
+            got["repos"]["github.com/acme/api"]["future_repo_field"],
+            value("[a, b]")
+        );
+    }
+
+    /// Keys that have a field (renamed, aliased, or read-only) must not also
+    /// land in the unknown set, or they would be written twice.
+    #[test]
+    fn with_config_does_not_duplicate_aliased_or_legacy_keys() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.yaml");
+        fs::write(
+            &path,
+            "language_integrations:\n  go: true\n\
+             git_config:\n  push.default: current\n\
+             experimental:\n  enabled: true\n  shell-tmux: window-title\n\
+             future_setting: 1\n",
+        )
+        .unwrap();
+
+        let cfg = with_config(&path, |_| Ok(())).unwrap();
+
+        assert_eq!(cfg.shell_tmux.as_deref(), Some("window-title"));
+        assert_eq!(
+            cfg.extra.keys().collect::<Vec<_>>(),
+            vec!["future_setting"],
+            "only the unmodeled key is unknown"
+        );
+        let got = read_value(&path);
+        assert_eq!(got["lang"], value("go: true"));
+        assert_eq!(got["git"], value("push.default: current"));
+        assert_eq!(got["future_setting"], value("1"));
+        let map = got.as_mapping().unwrap();
+        for gone in ["language_integrations", "git_config", "experimental"] {
+            assert!(!map.contains_key(gone), "{gone} must not be written back");
+        }
+    }
+
+    #[test]
+    fn with_metadata_keeps_keys_this_wsp_does_not_know() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path();
+        let path = ws_dir.join(".wsp.yaml");
+        fs::write(
+            &path,
+            "name: ws\nbranch: ws\ncreated: 2024-01-01T00:00:00Z\n\
+             future_meta:\n  nested: true\n\
+             repos:\n  github.com/acme/api:\n    ref: v1\n    future_ref_field: pinned\n  github.com/acme/web:\n",
+        )
+        .unwrap();
+
+        with_metadata(ws_dir, |m| {
+            m.description = Some("hello".into());
+            Ok(())
+        })
+        .unwrap();
+
+        let got = read_value(&path);
+        assert_eq!(got["description"], value("hello"));
+        assert_eq!(got["future_meta"], value("nested: true"));
+        assert_eq!(
+            got["repos"]["github.com/acme/api"]["future_ref_field"],
+            value("pinned")
+        );
+        assert_eq!(got["repos"]["github.com/acme/api"]["ref"], value("v1"));
+        assert!(got["repos"]["github.com/acme/web"].is_null());
+    }
+
+    #[test]
+    fn with_template_keeps_keys_this_wsp_does_not_know() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("templates");
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("t.yaml");
+        fs::write(
+            &path,
+            "future_template: [x]\n\
+             repos:\n  - url: git@test.local:acme/api.git\n    future_repo: 7\n\
+             config:\n  sync_strategy: rebase\n  future_config: on\n",
+        )
+        .unwrap();
+
+        with_template(&dir, "t", |t| {
+            t.agent_md = Some("# Rules".into());
+            Ok(())
+        })
+        .unwrap();
+
+        let got = read_value(&path);
+        assert_eq!(got["agent_md"], value("'# Rules'"));
+        assert_eq!(got["future_template"], value("[x]"));
+        assert_eq!(got["repos"][0]["future_repo"], value("7"));
+        assert_eq!(got["config"]["future_config"], value("on"));
+    }
+
+    #[test]
+    fn with_config_refuses_a_newer_version_and_leaves_the_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("config.yaml");
+        fs::write(&path, "version: 99\nfuture_setting: 1\n").unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let mut ran = false;
+        let err = with_config(&path, |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert!(
+            err.to_string()
+                .contains("global configuration version 99 is unsupported"),
+            "{err:#}"
+        );
+        assert!(!ran, "the modification must not run on a refused file");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    #[test]
+    fn with_metadata_refuses_a_newer_version_and_leaves_the_file_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join(".wsp.yaml");
+        fs::write(
+            &path,
+            "version: 99\nname: ws\nbranch: ws\ncreated: 2024-01-01T00:00:00Z\nrepos: {}\nfuture: 1\n",
+        )
+        .unwrap();
+        let before = fs::read(&path).unwrap();
+
+        let mut ran = false;
+        let err = with_metadata(tmp.path(), |_| {
+            ran = true;
+            Ok(())
+        })
+        .unwrap_err();
+        let err_after_save =
+            with_metadata_after_save(tmp.path(), |_| Ok(()), |_| Ok(())).unwrap_err();
+
+        for e in [&err, &err_after_save] {
+            assert!(
+                e.to_string()
+                    .contains("workspace metadata version 99 is unsupported"),
+                "{e:#}"
+            );
+        }
+        assert!(!ran, "the modification must not run on a refused file");
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+
+    /// A caller that loaded under its own lock and saves directly is held to
+    /// the same rule, because the value it saves still names the newer version.
+    #[test]
+    fn saving_a_newer_version_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path().join("ws");
+        fs::create_dir_all(&ws).unwrap();
+        let cfg_path = tmp.path().join("config.yaml");
+
+        let cfg = Config {
+            version: 99,
+            ..Default::default()
+        };
+        assert!(cfg.save_to(&cfg_path).is_err());
+        assert!(!cfg_path.exists());
+
+        let meta = Metadata {
+            version: 99,
+            name: "ws".into(),
+            branch: "ws".into(),
+            repos: BTreeMap::new(),
+            registry_urls: BTreeMap::new(),
+            created: Utc::now(),
+            description: None,
+            last_used: None,
+            created_from: None,
+            dirs: BTreeMap::new(),
+            config: None,
+            setup_commands: BTreeMap::new(),
+            extra: Default::default(),
+        };
+        assert!(save_metadata(&ws, &meta).is_err());
+        assert!(!ws.join(".wsp.yaml").exists());
     }
 }

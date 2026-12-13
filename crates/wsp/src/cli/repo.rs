@@ -153,6 +153,7 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
                 url: store_url.clone(),
                 added: Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
         Ok(())
@@ -345,6 +346,7 @@ fn import_repos(
                         url: cr.url.clone(),
                         added: Utc::now(),
                         setup_commands: None,
+                        extra: Default::default(),
                     },
                 );
                 registered.push(cr.identity.clone());

@@ -56,6 +56,7 @@ fn workspace_with_change() -> (tempfile::TempDir, std::path::PathBuf) {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();
@@ -116,6 +117,7 @@ fn paginate_routes_finite_list_output_through_the_pager() {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();
@@ -496,6 +498,7 @@ fn forced_dry_run_sync_uses_the_pager() {
             dirs: std::collections::BTreeMap::new(),
             config: None,
             setup_commands: std::collections::BTreeMap::new(),
+            extra: Default::default(),
         },
     )
     .unwrap();

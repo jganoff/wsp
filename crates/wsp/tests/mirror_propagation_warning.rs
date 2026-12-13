@@ -53,6 +53,7 @@ fn setup(registered: bool) -> Env {
             url: "git@test.local:acme/trigger.git".to_string(),
             added: chrono::Utc::now(),
             setup_commands: None,
+            extra: Default::default(),
         },
     );
     if registered {
@@ -62,6 +63,7 @@ fn setup(registered: bool) -> Env {
                 url: "git@test.local:acme/widgets.git".to_string(),
                 added: chrono::Utc::now(),
                 setup_commands: None,
+                extra: Default::default(),
             },
         );
     }
@@ -85,6 +87,7 @@ fn setup(registered: bool) -> Env {
         dirs: BTreeMap::new(),
         config: None,
         setup_commands: BTreeMap::new(),
+        extra: Default::default(),
     };
     workspace::save_metadata(&ws_dir, &meta).unwrap();
 

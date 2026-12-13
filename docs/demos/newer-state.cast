@@ -1,0 +1,9 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797116811, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.019612, "o", "$ wsp config set branch-prefix team\r\n"]
+[0.632436, "o", "branch-prefix = team (global)\r\n  new workspaces will use this prefix; existing workspaces are unchanged\r\n"]
+[1.439877, "o", "$ grep future_setting /tmp/wspdemo/data/wsp/config.yaml\r\n"]
+[2.054796, "o", "future_setting: keep-me\r\n"]
+[2.86235, "o", "$ wsp describe checkout -- new description\r\n"]
+[3.479072, "o", "Error: workspace metadata version 99 is unsupported; upgrade wsp\r\n"]
+[4.291192, "o", "$ grep -c version: 99 /tmp/wspdemo/home/dev/workspaces/checkout/.wsp.yaml\r\n"]
+[4.896218, "o", "1\r\n"]

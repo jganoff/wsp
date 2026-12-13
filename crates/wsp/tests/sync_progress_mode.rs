@@ -176,6 +176,7 @@ impl Fixture {
             progress: Some(ProgressConfig {
                 mode: Some(Mode::Parallel),
                 repos: BTreeMap::from([(IDENTITY.into(), repository_mode)]),
+                extra: Default::default(),
             }),
             repos: BTreeMap::from([(
                 IDENTITY.into(),
@@ -183,6 +184,7 @@ impl Fixture {
                     url: URL.into(),
                     added: chrono::Utc::now(),
                     setup_commands: None,
+                    extra: Default::default(),
                 },
             )]),
             ..Default::default()
@@ -204,6 +206,7 @@ impl Fixture {
                 dirs: BTreeMap::from([(IDENTITY.into(), "repo".into())]),
                 config: None,
                 setup_commands: BTreeMap::new(),
+                extra: Default::default(),
             },
         )
         .unwrap();

@@ -173,6 +173,7 @@ impl Fixture {
                 dirs: BTreeMap::from([(IDENTITY.into(), "repo".into())]),
                 config: None,
                 setup_commands: BTreeMap::new(),
+                extra: Default::default(),
             },
         )
         .unwrap();
@@ -204,6 +205,7 @@ impl Fixture {
                 repos: repository
                     .map(|mode| BTreeMap::from([(IDENTITY.into(), mode)]))
                     .unwrap_or_default(),
+                extra: Default::default(),
             }),
             ..Default::default()
         }
