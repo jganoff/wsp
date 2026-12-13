@@ -428,6 +428,12 @@ mod tests {
         let want = stored_form(repo.to_str().unwrap());
 
         let abs = repo.to_str().unwrap().to_string();
+        // A file: URL always has a rooted path: `file:///C:/x` on Windows.
+        let url_path = if abs.starts_with('/') {
+            abs.clone()
+        } else {
+            format!("/{}", abs.replace('\\', "/"))
+        };
         let mut spellings = vec![
             abs.clone(),
             format!("{abs}/"),
@@ -435,9 +441,9 @@ mod tests {
             format!("{}/./demo.git", root.join("srv").display()),
             format!("{}/../srv/demo.git", root.join("srv").display()),
             "./demo.git".to_string(),
-            format!("file://{abs}"),
-            format!("file://localhost{abs}"),
-            format!("file://{abs}/"),
+            format!("file://{url_path}"),
+            format!("file://localhost{url_path}"),
+            format!("file://{url_path}/"),
         ];
         let srv = root.join("srv");
         let environment = env(&srv, Some(&root), &[]);
