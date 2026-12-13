@@ -1,0 +1,8 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797056221, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[1.295327, "o", "# inside the refund-flow workspace\r\n$ wsp new fix-retry\r\n"]
+[1.908443, "o", "Copying 1 repo from workspace refund-flow\r\n"]
+[1.991236, "o", "  ok    127.0.0.1/acme/widgets\r\n"]
+[2.006517, "o", "done.\r\n"]
+[2.032481, "o", "Workspace created: /tmp/wspdemo/home/dev/workspaces/fix-retry (0.1s)\r\n"]
+[2.839486, "o", "$ head -1 ../fix-retry/AGENTS.md\r\n"]
+[3.449648, "o", "# Workspace: fix-retry\r\n"]
