@@ -3152,6 +3152,7 @@ mod tests {
                             url: url.to_string(),
                             added: chrono::Utc::now(),
                             setup_commands: None,
+                            extra: Default::default(),
                         },
                     )
                 })
