@@ -203,6 +203,7 @@ fn every_spelling_of_one_directory_is_one_identity() {
     let file_url = url::Url::from_directory_path(f.bare()).unwrap().to_string();
     let file_localhost = file_url.replacen("file://", "file://localhost", 1);
     let dotted = format!("{}/../src/demo.git", f.src().display());
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut spellings = vec![
         trailing,
         file_url,
