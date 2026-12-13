@@ -419,7 +419,10 @@ mod tests {
     #[test]
     fn resolve_gives_one_stored_form_for_every_spelling() {
         let tmp = tempfile::tempdir().unwrap();
-        let root = std::fs::canonicalize(tmp.path()).unwrap();
+        // A user types an ordinary path; a verbatim `\\?\` path rejects `/`.
+        let root = PathBuf::from(strip_verbatim(
+            std::fs::canonicalize(tmp.path()).unwrap().to_str().unwrap(),
+        ));
         let repo = root.join("srv").join("demo.git");
         std::fs::create_dir_all(&repo).unwrap();
         let want = stored_form(repo.to_str().unwrap());
