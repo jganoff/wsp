@@ -1,0 +1,7 @@
+{"version": 2, "width": 80, "height": 24, "timestamp": 1797116817, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.005244, "o", "$ wsp --json no-such-command\r\n"]
+[0.615854, "o", "{\r\n  \"error\": \"unrecognized subcommand 'no-such-command'\\n\\nUsage: wsp [OPTIONS] [COMMAND]\\n\\nFor more information, try '--help'.\"\r\n}\r\n"]
+[0.616346, "o", "exit=2\r\n"]
+[1.429389, "o", "$ wsp --json rename\r\n"]
+[2.043466, "o", "{\r\n  \"error\": \"the following required arguments were not provided:\\n  <old>\\n\\nUsage: wsp rename [old] <new>\\n\\nFor more information, try '--help'.\"\r\n}\r\n"]
+[2.044271, "o", "exit=2\r\n"]

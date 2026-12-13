@@ -193,6 +193,20 @@ try {
     Wsp ls | Out-Null
     if ($global:LastRc -ne 0) { Bad "ls exited $($global:LastRc)" } else { Ok "ls" }
 
+    # A usage error is still an answer in JSON: the object on stdout, clap's exit
+    # status 2, and nothing on stderr for a consumer that merges the streams.
+    $usageOutPath = Join-Path $sandbox "usage-json.stdout"
+    $usageErrPath = Join-Path $sandbox "usage-json.stderr"
+    & $Wsp --json no-such-command 1> $usageOutPath 2> $usageErrPath
+    $usageRc = $LASTEXITCODE
+    $usageOut = Get-Content -Raw $usageOutPath
+    if ($usageRc -eq 2 -and (Get-Item $usageErrPath).Length -eq 0 -and
+        $usageOut -match '"error"' -and $usageOut -match 'unrecognized subcommand') {
+        Ok "usage error under --json is JSON with exit 2"
+    } else {
+        Bad "usage error under --json: rc=$usageRc stdout=$usageOut stderr=$(Get-Content -Raw $usageErrPath)"
+    }
+
     # Exercise guidance generation, repair, and removal through the shipped binary.
     $agentws = "smoke-agent-import-$((Get-Date).ToString('HHmmss'))"
     $agentdir = Join-Path $workspaces $agentws

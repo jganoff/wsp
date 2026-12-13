@@ -71,6 +71,16 @@ fn main() {
                 }
             }
         }
+        Err(error) if json_requested(&args) && !is_display_kind(error.kind()) => {
+            // Parsing failed before `--json` could be read from the matches, so
+            // the raw args answer instead. A usage error is an error like any
+            // other: JSON on stdout, nothing on stderr, and clap's own exit
+            // status for the kind of failure.
+            let text = error.to_string();
+            let message = text.trim().trim_start_matches("error: ");
+            render_error(anyhow::anyhow!("{message}"), true);
+            process::exit(error.exit_code());
+        }
         Err(error) => error.exit(),
     };
     let json = matches.get_flag("json");
@@ -462,6 +472,23 @@ fn is_closed_pipe(err: &anyhow::Error) -> bool {
     })
 }
 
+/// Did the caller ask for JSON? Used only when clap rejected the arguments, so
+/// there are no matches to ask. Everything after a bare `--` belongs to the
+/// command being run (`wsp exec ws -- tool --json`), not to wsp.
+fn json_requested(args: &[std::ffi::OsString]) -> bool {
+    args.iter()
+        .skip(1)
+        .take_while(|arg| *arg != "--")
+        .any(|arg| arg == "--json")
+}
+
+/// Kinds clap uses to ask for output rather than to report a mistake: `--help`
+/// and `--version` are answers, not errors, so they keep their text.
+fn is_display_kind(kind: clap::error::ErrorKind) -> bool {
+    use clap::error::ErrorKind;
+    matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
+}
+
 fn render_error(err: anyhow::Error, json: bool) {
     let _handoff = wsp_core::progress::suspend();
     if json {
@@ -494,7 +521,42 @@ fn init_platform() {}
 
 #[cfg(test)]
 mod tests {
-    use super::is_closed_pipe_message;
+    use super::{is_closed_pipe_message, is_display_kind, json_requested};
+
+    #[test]
+    fn json_is_read_from_wsp_args_only() {
+        let args = |list: &[&str]| -> Vec<std::ffi::OsString> {
+            list.iter().map(std::ffi::OsString::from).collect()
+        };
+        let cases: &[(&[&str], bool)] = &[
+            (&["wsp", "ls"], false),
+            (&["wsp", "--json", "ls"], true),
+            (&["wsp", "ls", "--json"], true),
+            (&["wsp", "exec", "ws", "--", "tool", "--json"], false),
+            (&["wsp", "exec", "--json", "ws", "--", "tool"], true),
+            // argv[0] is the program, not a flag.
+            (&["--json"], false),
+        ];
+        for (list, expected) in cases {
+            assert_eq!(json_requested(&args(list)), *expected, "{list:?}");
+        }
+    }
+
+    #[test]
+    fn only_help_and_version_keep_their_text() {
+        use clap::error::ErrorKind;
+        assert!(is_display_kind(ErrorKind::DisplayHelp));
+        assert!(is_display_kind(ErrorKind::DisplayVersion));
+        for kind in [
+            ErrorKind::InvalidSubcommand,
+            ErrorKind::UnknownArgument,
+            ErrorKind::MissingRequiredArgument,
+            ErrorKind::InvalidValue,
+            ErrorKind::DisplayHelpOnMissingArgumentOrSubcommand,
+        ] {
+            assert!(!is_display_kind(kind), "{kind:?}");
+        }
+    }
 
     #[test]
     fn git_launcher_resolution() {

@@ -184,6 +184,19 @@ else
 fi
 "$WSP" ls >/dev/null 2>&1 && ok "ls" || bad "ls exited non-zero"
 
+# A usage error is still an answer in JSON: the object on stdout, clap's exit
+# status 2, and nothing on stderr for a consumer that merges the streams.
+usageerr="$sandbox/usage-json.stderr"
+usageout=$("$WSP" --json no-such-command 2>"$usageerr")
+usagerc=$?
+if [ "$usagerc" -eq 2 ] && [ ! -s "$usageerr" ] \
+    && printf '%s' "$usageout" | grep -qF '"error"' \
+    && printf '%s' "$usageout" | grep -qF 'unrecognized subcommand'; then
+    ok "usage error under --json is JSON with exit 2"
+else
+    bad "usage error under --json: rc=$usagerc stdout=$usageout stderr=$(cat "$usageerr")"
+fi
+
 # Exercise guidance generation, repair, and removal through the shipped binary.
 agentws="smoke-agent-import-$$"
 agentdir="$workspaces/$agentws"

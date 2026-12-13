@@ -301,6 +301,8 @@ Use `wsp` to manage workspaces that span multiple git repositories. Each workspa
 
 **Always use `--json` when calling wsp programmatically.** JSON output goes to stdout; progress messages go to stderr.
 
+With `--json`, stdout holds exactly one JSON value. A success is an object whose shape is the command's output type below. A failure is `{"error": "<message>"}`, and that includes usage errors such as an unknown subcommand or a missing argument. Exit code 0 is success, 1 is a failure (a per-repo failure inside an otherwise normal result, such as a failed `exec` or `fetch`, also exits 1 and keeps the normal shape), and 2 is a usage error or, for `sync`, a paused rebase. stderr may carry progress and hints as text, never JSON. `wsp whatsnew`, `wsp completion`, `wsp help`, `wsp setup` and `wsp init` do not answer in JSON, and `template export --stdout` prints the raw template.
+
 "#;
 
 #[cfg(feature = "codegen")]
