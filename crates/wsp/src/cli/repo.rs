@@ -98,10 +98,6 @@ pub fn rm_cmd() -> Command {
 /// present. SSH URLs (`git@host:org/repo.git`) and plain HTTPS URLs without
 /// credentials are returned unchanged.
 fn strip_url_credentials(url_str: &str) -> (String, bool) {
-    // `C:/x` parses as a URL with scheme `c`; a path has no credentials.
-    if giturl::is_local(url_str) {
-        return (url_str.to_string(), false);
-    }
     if let Ok(mut u) = Url::parse(url_str) {
         let has_creds = !u.username().is_empty() || u.password().is_some();
         if has_creds {

@@ -108,8 +108,9 @@ pub fn is_local(url: &str) -> bool {
 fn reject_reserved_host(p: Parsed) -> Result<Parsed> {
     if p.host.eq_ignore_ascii_case(local_path::HOST) {
         bail!(
-            "host {:?} is reserved for local repositories; use the repository's \
-             absolute path instead",
+            "host {:?} is reserved for local repositories. For a local repo use its \
+             absolute path; for a hosted one whose ssh alias is {:?}, use the real hostname",
+            p.host,
             p.host
         );
     }
