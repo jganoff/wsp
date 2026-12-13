@@ -11,7 +11,6 @@ version    = "0.23.0"
 edition    = "2024"
 license    = "MIT"
 repository = "https://github.com/jganoff/wsp"
-homepage   = "https://github.com/jganoff/wsp"
 
 [workspace.dependencies]
 anyhow        = "1"
