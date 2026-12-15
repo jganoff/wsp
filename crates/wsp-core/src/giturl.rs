@@ -2,6 +2,8 @@ use std::path::PathBuf;
 
 use anyhow::{Result, bail};
 
+use crate::local_path;
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Parsed {
     pub host: String,
@@ -9,7 +11,7 @@ pub struct Parsed {
     pub repo: String,
 }
 
-fn validate_component(s: &str, label: &str) -> Result<()> {
+pub(crate) fn validate_component(s: &str, label: &str) -> Result<()> {
     if s.is_empty() {
         bail!("{} cannot be empty", label);
     }
@@ -64,12 +66,67 @@ impl Parsed {
     }
 }
 
+/// Parses a repository URL into its identity. Pure: no filesystem access.
+///
+/// Hosted URLs (`git@host:owner/repo`, `https://host/owner/repo`) give
+/// `host/owner/repo`. An absolute local path gives `local/<hash>/<name>` (see
+/// [`crate::local_path`]). Relative paths, `~` and `file:` URLs need the
+/// filesystem to mean anything, so they are resolved by the command that
+/// receives them ([`crate::local_path::resolve`]) and never reach this function
+/// as anything but an error.
 pub fn parse(raw_url: &str) -> Result<Parsed> {
-    if raw_url.starts_with("git@") {
+    if local_path::is_absolute(raw_url) {
+        return local_path::parse_absolute(raw_url);
+    }
+    let parsed = if raw_url.starts_with("git@") {
         parse_ssh(raw_url)
     } else {
         parse_https(raw_url)
+    };
+    // Only a failed parse is re-described, so no accepted URL changes meaning
+    // and callers that probe with `.is_ok()` see the same answer as before.
+    parsed.map_err(|e| {
+        if local_path::looks_local(raw_url) {
+            anyhow::anyhow!(
+                "{raw_url:?} is a local path that is not absolute. wsp stores local \
+                 repositories by absolute path: pass it to `wsp registry add` or \
+                 `wsp repo add`, which resolve relative paths, ~ and file: URLs first"
+            )
+        } else {
+            e
+        }
+    })
+}
+
+/// True when `url` is an absolute local path in the form wsp stores.
+pub fn is_local(url: &str) -> bool {
+    local_path::is_absolute(url)
+}
+
+/// The identity as prose for a person: a local repository's `local/<hash>/<name>`
+/// reads `<name> (local)`, because the hash only keeps two paths apart. Every
+/// other identity is returned unchanged. Structured output, config and
+/// arguments keep the real identity.
+pub fn display_identity(identity: &str) -> String {
+    let mut parts = identity.splitn(3, '/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(host), Some(_), Some(name)) if host == local_path::HOST => format!("{name} (local)"),
+        _ => identity.to_string(),
     }
+}
+
+/// A hosted URL must not claim the host that names local repositories, or it
+/// could forge the identity of a local one.
+fn reject_reserved_host(p: Parsed) -> Result<Parsed> {
+    if p.host.eq_ignore_ascii_case(local_path::HOST) {
+        bail!(
+            "host {:?} is reserved for local repositories. For a local repo use its \
+             absolute path; for a hosted one whose ssh alias is {:?}, use the real hostname",
+            p.host,
+            p.host
+        );
+    }
+    Ok(p)
 }
 
 fn parse_ssh(raw: &str) -> Result<Parsed> {
@@ -92,7 +149,7 @@ fn parse_ssh(raw: &str) -> Result<Parsed> {
         repo: segments[segments.len() - 1].to_string(),
     };
     validate_parsed(&parsed)?;
-    Ok(parsed)
+    reject_reserved_host(parsed)
 }
 
 fn parse_https(raw: &str) -> Result<Parsed> {
@@ -113,7 +170,7 @@ fn parse_https(raw: &str) -> Result<Parsed> {
         repo: segments[segments.len() - 1].to_string(),
     };
     validate_parsed(&parsed)?;
-    Ok(parsed)
+    reject_reserved_host(parsed)
 }
 
 /// Computes the shortest unique suffix for each identity.
@@ -272,6 +329,212 @@ mod tests {
                     assert_eq!(got.repo, repo, "{}", name);
                 }
             }
+        }
+    }
+
+    #[test]
+    fn local_paths_that_are_not_absolute_get_one_clear_error() {
+        let relative = [
+            "./x",
+            "../demo.git",
+            "..",
+            ".",
+            "~/x",
+            "~user/x.git",
+            "\\x",
+            "file:///srv/git/demo.git",
+            "file://localhost/srv/git/demo.git",
+            "FILE:///srv/git/demo.git",
+            "file:relative/demo.git",
+            ".\\x",
+        ];
+        for raw in relative {
+            let msg = parse(raw).expect_err(raw).to_string();
+            assert!(
+                msg.contains("is a local path that is not absolute"),
+                "{raw}: {msg}"
+            );
+            assert!(msg.contains("wsp registry add"), "{raw}: {msg}");
+        }
+    }
+
+    /// Every hosted URL keeps the outcome it had before local paths existed,
+    /// and none is mistaken for a local path.
+    #[test]
+    fn hosted_urls_are_unchanged() {
+        let cases = [
+            ("git@host:a/b.git", Some("host/a/b")),
+            ("git@host:/abs/path", None),
+            ("git@host:a/b/c.git", Some("host/a/b/c")),
+            ("ssh://git@host/a/b.git", Some("host/a/b")),
+            ("ssh://git@host:2222/a/b.git", Some("host/a/b")),
+            ("https://host/a/b.git", Some("host/a/b")),
+            ("http://host/a/b", Some("host/a/b")),
+            ("git://host/a/b.git", Some("host/a/b")),
+            ("file://otherhost/a/b.git", Some("otherhost/a/b")),
+            ("c://host/a/b.git", Some("host/a/b")),
+            ("host:path", None),
+            ("host:a/b", None),
+            ("hostname:/abs/path", None),
+            ("user@host:a/b", None),
+            ("github.com/a/b", None),
+            ("demo.git", None),
+            ("", None),
+            ("c:x", None),
+            ("cc:/x/y", None),
+            ("https://", None),
+            ("https://host/onlyone", None),
+            ("https://localhost/a/b", Some("localhost/a/b")),
+            ("git@local.test:me/demo.git", Some("local.test/me/demo")),
+        ];
+        for (raw, want) in cases {
+            match (parse(raw), want) {
+                (Ok(p), Some(id)) => assert_eq!(p.identity(), id, "{raw:?}"),
+                (Err(e), None) => assert!(
+                    !e.to_string().contains("local path"),
+                    "{raw:?} wrongly called local: {e}"
+                ),
+                (got, want) => panic!("{raw:?}: got {got:?}, want {want:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn the_local_host_cannot_be_claimed_by_a_hosted_url() {
+        for raw in [
+            "git@local:a1b2c3d4e5f6/demo.git",
+            "https://local/a1b2c3d4e5f6/demo.git",
+            "https://LOCAL/a1b2c3d4e5f6/demo",
+            "ssh://git@local/x/y.git",
+        ] {
+            let msg = parse(raw).expect_err(raw).to_string();
+            assert!(
+                msg.contains("reserved for local repositories"),
+                "{raw}: {msg}"
+            );
+        }
+    }
+
+    #[test]
+    fn absolute_local_paths_have_a_local_identity() {
+        let id = |raw: &str| {
+            parse(raw)
+                .unwrap_or_else(|e| panic!("{raw}: {e}"))
+                .identity()
+        };
+        let posix = id("/srv/git/demo.git");
+        assert!(posix.starts_with("local/"), "{posix}");
+        assert!(posix.ends_with("/demo"), "{posix}");
+        let parts: Vec<&str> = posix.split('/').collect();
+        assert_eq!(parts.len(), 3, "{posix}");
+        assert_eq!(parts[1].len(), 12);
+        assert!(parts[1].bytes().all(|b| b.is_ascii_hexdigit()), "{posix}");
+
+        // One directory, many spellings, one identity.
+        assert_eq!(id("/srv/git/demo.git/"), posix);
+        assert_eq!(id("/srv//git///demo.git"), posix);
+        assert_eq!(id("/srv/git/demo.git//"), posix);
+        let win = id("C:/Users/me/demo.git");
+        assert_eq!(id("C:\\Users\\me\\demo.git"), win);
+        assert_eq!(id("c:/Users/me/demo.git"), win);
+        assert_eq!(id("C:\\Users\\me\\demo.git\\"), win);
+        let unc = id("//server/share/demo.git");
+        assert_eq!(id("\\\\server\\share\\demo.git"), unc);
+
+        // Different places, different identities.
+        let distinct = [
+            posix.clone(),
+            id("/srv/git/demo"),
+            id("/srv/other/demo.git"),
+            id("/srv/git/Demo.git"),
+            win,
+            unc,
+            id("/Users/me/demo.git"),
+        ];
+        let set: std::collections::HashSet<_> = distinct.iter().collect();
+        assert_eq!(set.len(), distinct.len(), "{distinct:?}");
+    }
+
+    #[test]
+    fn display_identity_hides_only_the_local_hash() {
+        let cases = [
+            ("local/50f0c66bb9d6/demo", "demo (local)"),
+            ("local/50f0c66bb9d6/my.repo-1", "my.repo-1 (local)"),
+            ("local/50f0c66bb9d6/a b", "a b (local)"),
+            ("github.com/acme/api", "github.com/acme/api"),
+            (
+                "gitlab.example.com/group/repo",
+                "gitlab.example.com/group/repo",
+            ),
+            ("git.example.com/local/repo", "git.example.com/local/repo"),
+            ("localhost/a/b", "localhost/a/b"),
+            ("local.test/me/demo", "local.test/me/demo"),
+            ("local/50f0c66bb9d6", "local/50f0c66bb9d6"),
+            ("local", "local"),
+            ("", ""),
+            ("demo", "demo"),
+        ];
+        for (identity, want) in cases {
+            assert_eq!(display_identity(identity), want, "{identity:?}");
+        }
+    }
+
+    #[test]
+    fn display_identity_matches_what_parse_gives_a_local_path() {
+        let id = parse("/srv/git/demo.git").unwrap().identity();
+        assert!(id.starts_with("local/"), "{id}");
+        assert_eq!(display_identity(&id), "demo (local)");
+    }
+
+    /// The identity is derived from the path alone, so it is stable across
+    /// releases and machines. Changing it orphans every registered local repo.
+    #[test]
+    fn local_identity_is_pinned() {
+        assert_eq!(
+            parse("/srv/git/demo.git").unwrap().identity(),
+            "local/c5dd9dc62aa6/demo"
+        );
+    }
+
+    #[test]
+    fn local_identities_round_trip_through_the_registry_forms() {
+        for raw in [
+            "/srv/git/demo.git",
+            "C:/x/y.git",
+            "//srv/share/z",
+            "/a b/c@d",
+        ] {
+            let p = parse(raw).unwrap();
+            let again = Parsed::from_identity(&p.identity()).unwrap();
+            assert_eq!(again, p, "{raw}");
+            assert_eq!(p.mirror_path().components().count(), 3, "{raw}");
+        }
+    }
+
+    #[test]
+    fn unusable_absolute_paths_are_rejected() {
+        for raw in [
+            "/", "C:/", "C:\\", "/.git", "/a/./b", "/a/../b", "/...", "//",
+        ] {
+            assert!(parse(raw).is_err(), "{raw} should be rejected");
+        }
+    }
+
+    #[test]
+    fn hostile_directory_names_cannot_escape_the_identity() {
+        for raw in [
+            "/srv/we ird@name:x.git",
+            "/srv/new\nline",
+            "/srv/a..b",
+            "/srv/-rf",
+            "/srv/\u{202e}rtl",
+        ] {
+            let p = parse(raw).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            let id = p.identity();
+            assert_eq!(id.matches('/').count(), 2, "{raw} -> {id}");
+            assert!(!p.repo.contains(['@', ':', '\\', '\n', ' ']), "{id}");
+            assert!(!p.repo.contains(".."), "{id}");
+            assert!(Parsed::from_identity(&id).is_ok(), "{id}");
         }
     }
 

@@ -683,8 +683,10 @@ pub fn auto_register(tmpl: &Template, cfg: &mut config::Config, paths: &Paths) -
             identity
         ));
         if !mirror::exists(&paths.mirrors_dir, parsed) {
-            let _clone =
-                crate::progress::Progress::start(format!("Cloning template repository {identity}"));
+            let _clone = crate::progress::Progress::start(format!(
+                "Cloning template repository {}",
+                crate::giturl::display_identity(identity)
+            ));
             mirror::clone(&paths.mirrors_dir, parsed, url)
                 .map_err(|e| anyhow::anyhow!("cloning {}: {}", identity, e))?;
         }

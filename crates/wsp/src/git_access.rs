@@ -90,7 +90,10 @@ fn probe(
     retry: &str,
 ) -> DoctorCheck {
     let _identity = git_policy::repository(identity);
-    let _progress = progress::Progress::start(format!("Checking remote access for {identity}"));
+    let _progress = progress::Progress::start(format!(
+        "Checking remote access for {}",
+        wsp_core::giturl::display_identity(identity)
+    ));
     let result = git::probe_access(dir, remote, TIMEOUT)
         .unwrap_or_else(|error| AccessResult::Failed(format!("{error:#}")));
     result_check(scope, result, remote, retry)

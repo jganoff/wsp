@@ -387,7 +387,12 @@ fn render_template_list_table(v: TemplateListOutput, out: &mut impl Write) -> Re
 fn render_template_show_text(v: TemplateShowOutput, out: &mut impl Write) -> Result<()> {
     writeln!(out, "Template {:?}:", v.name)?;
     for r in &v.repos {
-        writeln!(out, "  {} ({})", r.identity, r.url)?;
+        writeln!(
+            out,
+            "  {} ({})",
+            wsp_core::giturl::display_identity(&r.identity),
+            r.url
+        )?;
     }
     Ok(())
 }
@@ -798,7 +803,12 @@ fn render_config_get_text(v: ConfigGetOutput) -> Result<()> {
 
 fn render_mutation_text(v: MutationOutput) -> Result<()> {
     for repo in &v.repos {
-        println!("  {}: {} ({})", repo.identity, repo.clone, repo.path);
+        println!(
+            "  {}: {} ({})",
+            wsp_core::giturl::display_identity(&repo.identity),
+            repo.clone,
+            repo.path
+        );
         if let Some(error) = &repo.error {
             println!("    {}", error);
         } else if repo.setup == "skipped" {

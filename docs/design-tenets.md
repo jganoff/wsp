@@ -6,6 +6,9 @@ Principles that guide wsp's design. When tenets conflict, higher-ranked tenets w
 
 1. **No leakage into clones.** A workspace clone looks like a normal `git clone`. No wsp-specific remotes, config, or refs inside `.git/`.
 2. **Mirror as shared object cache.** All network fetches flow through the bare mirror. One fetch benefits all workspaces.
+   A repository on this machine's filesystem is mirrored like a hosted one. No
+   network is involved, but every command then has one path, and a source on an
+   unmounted disk still bootstraps from its mirror.
    A workspace mounted without usable global mirror infrastructure may fetch an
    existing clone's actual `origin` directly for documented workspace-local
    operations. This fallback never creates a mirror, registers the repository,

@@ -523,6 +523,81 @@ try {
         else { $env:GIT_TRACE2_EVENT = $accessOldTrace }
     }
 
+    # Local repositories: a directory on this machine registers by its path, every
+    # spelling of it is one repository, the workspace clone looks like a plain
+    # clone of that path, and a source that moves is reported rather than guessed
+    # at. Windows is where drive letters, backslashes and the \\?\ prefix reach
+    # the resolver.
+    function GitQuiet { & git @args 2>&1 | Out-Null; return ($LASTEXITCODE -eq 0) }
+    $lrSrc = Join-Path $sandbox "local-src"
+    $lrBare = Join-Path $sandbox "local-demo.git"
+    $lrws = "smoke-local-" + (Get-Date).ToString('HHmmss')
+    if ((GitQuiet init -q --initial-branch=main $lrSrc) -and
+        (GitQuiet -C $lrSrc commit -q --allow-empty -m one) -and
+        (GitQuiet clone -q --bare $lrSrc $lrBare) -and
+        (GitQuiet -C $lrSrc remote add origin $lrBare)) {
+        [void](Wsp registry add $lrBare)
+        $lrAddRc = $global:LastRc
+        $lrRepos = @((& $Wsp registry ls --json 2>$null | Out-String | ConvertFrom-Json).repos |
+            Where-Object { $_.identity -like 'local/*' })
+        if ($lrAddRc -eq 0 -and $lrRepos.Count -eq 1 -and $lrRepos[0].identity -match '^local/[0-9a-f]{12}/local-demo$') {
+            Ok "registry add accepts a local path"
+        } else { Bad "registry add of a local path gave: $($lrRepos | ConvertTo-Json -Compress)" }
+        $lrId = $lrRepos[0].identity
+        $lrUrl = $lrRepos[0].url
+
+        $lrSame = $true
+        $lrOut = ''
+        $lrFilePath = $lrBare.Replace('\', '/')
+        if ($lrFilePath -notmatch '^/') { $lrFilePath = '/' + $lrFilePath }
+        $lrSpellings = @(
+            "./local-demo.git",
+            ($lrBare + [System.IO.Path]::DirectorySeparatorChar),
+            ("file://" + $lrFilePath),
+            (Join-Path $sandbox ("../" + (Split-Path -Leaf $sandbox) + "/local-demo.git"))
+        )
+        foreach ($spelling in $lrSpellings) {
+            $lrOut = Wsp registry add $spelling
+            if ($global:LastRc -eq 0 -or -not $lrOut.Contains("repo local-demo (local) already registered")) { $lrSame = $false }
+        }
+        $lrCount = @((& $Wsp registry ls --json 2>$null | Out-String | ConvertFrom-Json).repos).Count
+        if ($lrSame -and $lrCount -eq 1) { Ok "every spelling of a local path is one repository" }
+        else { Bad "a spelling of the local path registered a second repository: $lrOut" }
+
+        [void](Wsp new $lrws local-demo)
+        $lrClone = Join-Path (Join-Path $workspaces $lrws) "local-demo"
+        $lrRemotes = (& git -C $lrClone remote 2>&1 | Out-String).Trim()
+        $lrOrigin = (& git -C $lrClone remote get-url origin 2>&1 | Out-String).Trim()
+        if ($lrRemotes -eq 'origin' -and $lrOrigin -eq $lrUrl) { Ok "local repository clones with its path as origin" }
+        else { Bad "workspace clone of the local repository has remotes '$lrRemotes' and origin '$lrOrigin', want '$lrUrl'" }
+
+        [void](GitQuiet -C $lrSrc commit -q --allow-empty -m two)
+        [void](GitQuiet -C $lrSrc push -q origin main)
+        $lrSync = Wsp sync $lrws
+        if ($global:LastRc -eq 0 -and $lrSync.Contains('fast-forwarded')) { Ok "sync fast-forwards from a local repository" }
+        else { Bad "sync did not fast-forward from the local repository: $lrSync" }
+
+        Move-Item -LiteralPath $lrBare -Destination ($lrBare + ".moved")
+        [void](Wsp sync $lrws)
+        $lrSyncRc = $global:LastRc
+        $lrDoctor = (& $Wsp doctor --json 2>$null | Out-String | ConvertFrom-Json)
+        $lrMissing = @($lrDoctor.checks | Where-Object {
+            $_.check -eq 'local-repo-missing' -and $_.status -eq 'warn' -and $_.message.Contains($lrId) })
+        if ($lrSyncRc -ne 0 -and $lrMissing.Count -eq 1) { Ok "a moved local repository fails closed and doctor names it" }
+        else { Bad "moved local repository: sync exited $lrSyncRc, doctor reported $($lrMissing.Count) check(s)" }
+        $lrText = (& $Wsp doctor 2>&1 | Out-String)
+        if ($lrText.Contains("local-demo (local): local repo path missing") -and
+            $lrText.Contains("wsp registry rm $lrId") -and
+            -not $lrText.Contains("$lrId`: local repo path missing")) {
+            Ok "doctor names a local repository without its hash"
+        } else { Bad "doctor did not name the local repository plainly: $lrText" }
+        Move-Item -LiteralPath ($lrBare + ".moved") -Destination $lrBare
+        [void](Wsp rm $lrws --force)
+        if ($global:LastRc -ne 0) { Bad "local repository fixture workspace cleanup failed" }
+        [void](Wsp registry rm $lrId)
+        if ($global:LastRc -ne 0) { Bad "local repository fixture cleanup failed" }
+    } else { Bad "local repository fixture setup failed" }
+
     # Removal and recovery, end to end. Worth smoking rather than trusting to
     # unit tests: this is the one path where a bug loses a user's work, and an
     # --empty workspace exercises all of it without network. On Windows it also
@@ -812,8 +887,7 @@ created: 2026-01-01T00:00:00Z
     }
 
     # --- network checks --------------------------------------------------
-    # wsp cannot register a local path (the registry requires a host/user/repo
-    # identity and clones over the network), so these need connectivity.
+    # These steps clone real remotes, so they need connectivity.
     if ($Offline) {
         Write-Host ""
         Write-Host "network: skipped (-Offline)"

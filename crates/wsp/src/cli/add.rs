@@ -67,11 +67,10 @@ pub fn run(matches: &ArgMatches, context: &InvocationContext) -> Result<Output> 
             );
         }
     }
+    let local_paths = context.paths.as_ref();
     for input in matches.get_many::<String>("repos").into_iter().flatten() {
-        let name = giturl::parse_repo_ref(input);
-        let requested_branch = giturl::parse_repo_ref_branch(input)
-            .unwrap_or("")
-            .to_string();
+        let (name, requested_branch) = crate::local_repo::split_repo_arg(input, local_paths)?;
+        let name = name.as_str();
         let (identity, url) = match giturl::resolve(name, &identities) {
             Ok(id) => {
                 let url = cfg
@@ -298,9 +297,15 @@ fn ensure_registered(paths: &Paths, identity: &str, url: &str) -> Result<()> {
     let parsed = giturl::parse(url)?;
     let cfg = config::Config::load_from(&paths.config_path)?;
     if !cfg.repos.contains_key(identity) {
-        let operation = wsp_core::progress::Progress::start(format!("Registering {identity}"));
+        let operation = wsp_core::progress::Progress::start(format!(
+            "Registering {}",
+            wsp_core::giturl::display_identity(identity)
+        ));
         mirror::clone(&paths.mirrors_dir, &parsed, url)?;
-        operation.update(format!("Initial fetch for {identity}"));
+        operation.update(format!(
+            "Initial fetch for {}",
+            wsp_core::giturl::display_identity(identity)
+        ));
         mirror::fetch(&paths.mirrors_dir, &parsed)?;
         wsp_core::crash_barrier!(
             wsp_core::crash_barrier::Operation::Add,

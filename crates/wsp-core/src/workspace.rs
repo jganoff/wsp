@@ -380,8 +380,10 @@ pub fn repo_from_cwd(ws_dir: &Path, meta: &Metadata, cwd: &Path) -> Option<Strin
     let cwd = cwd.canonicalize().ok()?;
     let ws_dir = ws_dir.canonicalize().ok()?;
     for identity in meta.repos.keys() {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Checking repository {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Checking repository {}",
+            crate::giturl::display_identity(identity)
+        ));
         // Skip unparseable identities rather than aborting the whole search.
         let dir_name = match meta.dir_name(identity) {
             Ok(d) => d,
@@ -751,7 +753,10 @@ fn prompt_branch_for_adopt(dir: &Path, ws_branch: &str) -> Result<()> {
 /// Runs steps 4-6 of the clone_from_mirror process:
 /// populate origin/* refs, set origin/HEAD, fix default branch tracking.
 fn propagate_mirror_refs(mirrors_dir: &Path, dest: &Path, identity: &str) -> Result<()> {
-    let _progress = crate::progress::Progress::start(format!("Propagating refs for {identity}"));
+    let _progress = crate::progress::Progress::start(format!(
+        "Propagating refs for {}",
+        crate::giturl::display_identity(identity)
+    ));
     let parsed = parse_identity(identity)?;
     let mirror_dir = mirror::dir(mirrors_dir, &parsed);
     if !mirror_dir.exists() {
@@ -973,8 +978,10 @@ fn remove_legacy_wsp_mirror(clone_dir: &Path) {
 /// Fetch a mirror from upstream and propagate refs to a clone (best-effort).
 fn fetch_and_propagate(mirrors_dir: &Path, clone_dir: &Path, identity: &str) -> Result<()> {
     let _git_policy = crate::git_policy::repository(identity);
-    let _progress =
-        crate::progress::Progress::start(format!("Refreshing {identity} for removal safety"));
+    let _progress = crate::progress::Progress::start(format!(
+        "Refreshing {} for removal safety",
+        crate::giturl::display_identity(identity)
+    ));
     let parsed = parse_identity(identity)?;
     let mirror_path = mirror::dir(mirrors_dir, &parsed);
     remove_legacy_wsp_mirror(clone_dir);
@@ -1249,8 +1256,10 @@ pub fn remove_repos_with_refresh(
 
     // Validate all identities exist in the workspace
     for identity in identities_to_remove {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Checking removal safety for {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Checking removal safety for {}",
+            crate::giturl::display_identity(identity)
+        ));
         if !snapshot.repos.contains_key(identity) {
             bail!("repo {} is not in this workspace", identity);
         }
@@ -1279,8 +1288,10 @@ pub fn remove_repos_with_refresh(
     if !force {
         let mut problems: Vec<String> = Vec::new();
         for identity in identities_to_remove {
-            let _repo_progress =
-                crate::progress::Progress::start(format!("Checking removal safety for {identity}"));
+            let _repo_progress = crate::progress::Progress::start(format!(
+                "Checking removal safety for {}",
+                crate::giturl::display_identity(identity)
+            ));
             let dn = snapshot.dir_name(identity)?;
             let clone_dir = ws_dir.join(&dn);
 
@@ -1384,8 +1395,10 @@ pub fn remove_repos_with_refresh(
     // individual lock. If a later filesystem deletion fails, earlier successful
     // removals remain accurately recorded and retry can continue safely.
     for identity in identities_to_remove {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Removing repository {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Removing repository {}",
+            crate::giturl::display_identity(identity)
+        ));
         filelock::with_metadata_after_save(
             ws_dir,
             |meta| {
@@ -2465,8 +2478,10 @@ pub fn check_removal_blockers(paths: &Paths, name: &str) -> Result<RemovalBlocke
     };
 
     for identity in meta.repos.keys() {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Checking repository {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Checking repository {}",
+            crate::giturl::display_identity(identity)
+        ));
         let dn = meta.dir_name(identity)?;
         let clone_dir = ws_dir.join(&dn);
 
@@ -2747,8 +2762,10 @@ pub fn rename(paths: &Paths, old_name: &str, new_name: &str) -> Result<Vec<Renam
 
     // Rename branches in all repos
     for identity in meta.repos.keys() {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Renaming branch for {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Renaming branch for {}",
+            crate::giturl::display_identity(identity)
+        ));
         let dn = meta.dir_name(identity)?;
         let clone_dir = old_dir.join(&dn);
 
@@ -2883,7 +2900,10 @@ pub(crate) fn clone_from_mirror(
     _branch_tracks_remote: bool,
 ) -> Result<()> {
     let _git_policy = crate::git_policy::repository(identity);
-    let _progress = crate::progress::Progress::start(format!("Preparing clone for {identity}"));
+    let _progress = crate::progress::Progress::start(format!(
+        "Preparing clone for {}",
+        crate::giturl::display_identity(identity)
+    ));
     let parsed = parse_identity(identity)?;
     let mirror_dir = mirror::dir(mirrors_dir, &parsed);
     let dest = ws_dir.join(dir_name);
@@ -3033,8 +3053,10 @@ pub fn apply_git_config(
 ) {
     let _progress = crate::progress::Progress::start("Applying repository configuration");
     for identity in meta.repos.keys() {
-        let _repo_progress =
-            crate::progress::Progress::start(format!("Applying configuration for {identity}"));
+        let _repo_progress = crate::progress::Progress::start(format!(
+            "Applying configuration for {}",
+            crate::giturl::display_identity(identity)
+        ));
         if let Some(filter) = only
             && !filter.iter().any(|f| f == identity)
         {

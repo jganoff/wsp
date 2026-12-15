@@ -16,7 +16,7 @@ use wsp_core::progress;
 use wsp_core::workspace;
 
 /// Publish the batch before concurrent Git children can own the terminal.
-fn announce_fetch<'a>(names: impl Iterator<Item = &'a str>, total: usize) {
+fn announce_fetch(names: impl Iterator<Item = String>, total: usize) {
     if total > 1 {
         let names = names.take(8).collect::<Vec<_>>().join(", ");
         let remaining = total.saturating_sub(8);
@@ -48,8 +48,8 @@ pub(crate) fn prefetch_mirrors(mirrors: &[(String, PathBuf)]) {
         return;
     }
     fetch_mirrors_observed(mirrors, true, |id, result| match result {
-        Ok(()) => progress::eprintln!("  ok    {}", id),
-        Err(e) => progress::eprintln!("  FAIL  {} ({})", id, e),
+        Ok(()) => progress::eprintln!("  ok    {}", giturl::display_identity(id)),
+        Err(e) => progress::eprintln!("  FAIL  {} ({})", giturl::display_identity(id), e),
     });
 }
 
@@ -72,14 +72,24 @@ fn fetch_mirrors_observed(
         return Vec::new();
     }
     let total = mirrors.len();
-    announce_fetch(mirrors.iter().map(|(id, _)| id.as_str()), total);
+    announce_fetch(
+        mirrors.iter().map(|(id, _)| giturl::display_identity(id)),
+        total,
+    );
     let results = Mutex::new(Vec::with_capacity(total));
-    let display =
-        progress::Progress::start(format!("{}: {}", mirror_progress(0, total), mirrors[0].0));
+    let display = progress::Progress::start(format!(
+        "{}: {}",
+        mirror_progress(0, total),
+        giturl::display_identity(&mirrors[0].0)
+    ));
     let reporter = display.reporter();
     reporter.measured_with_fraction(
-        format!("{}: {}", mirror_progress(0, total), mirrors[0].0),
-        mirrors[0].0.clone(),
+        format!(
+            "{}: {}",
+            mirror_progress(0, total),
+            giturl::display_identity(&mirrors[0].0)
+        ),
+        giturl::display_identity(&mirrors[0].0),
         "Fetching mirrors".into(),
         format!("0/{total}"),
         Some(progress::Fraction {
@@ -98,7 +108,10 @@ fn fetch_mirrors_observed(
                 let on_result = &on_result;
                 s.spawn(move || {
                     let _git_policy = wsp_core::git_policy::repository(id);
-                    let _operation = progress::Progress::start(format!("Fetching {id}"));
+                    let _operation = progress::Progress::start(format!(
+                        "Fetching {}",
+                        giturl::display_identity(id)
+                    ));
                     let result = git::fetch(mirror_dir, prune);
                     on_result(id, &result);
                     let mut results = results.lock().unwrap_or_else(|e| e.into_inner());
@@ -107,13 +120,15 @@ fn fetch_mirrors_observed(
                         .iter()
                         .enumerate()
                         .find(|(index, _)| !results.iter().any(|(done, _, _)| done == index))
-                        .map(|(_, (id, _))| id.as_str());
+                        .map(|(_, (id, _))| giturl::display_identity(id));
                     reporter.measured_with_fraction(
                         match active {
-                            Some(id) => format!("{}: {id}", mirror_progress(results.len(), total)),
+                            Some(ref id) => {
+                                format!("{}: {id}", mirror_progress(results.len(), total))
+                            }
                             None => mirror_progress(results.len(), total),
                         },
-                        active.unwrap_or("mirrors").into(),
+                        active.unwrap_or_else(|| "mirrors".into()),
                         "Fetching mirrors".into(),
                         format!("{}/{total}", results.len()),
                         Some(progress::Fraction {
@@ -386,7 +401,7 @@ pub(crate) fn refresh_workspace_repos(
     if repos.is_empty() {
         return Vec::new();
     }
-    announce_fetch(repos.iter().map(|(_, name, _)| name.as_str()), repos.len());
+    announce_fetch(repos.iter().map(|(_, name, _)| name.clone()), repos.len());
     let display =
         progress::Progress::start(format!("Fetching repos 0/{}: {}", repos.len(), repos[0].1));
     let reporter = display.reporter();
