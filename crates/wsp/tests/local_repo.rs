@@ -223,7 +223,7 @@ fn every_spelling_of_one_directory_is_one_identity() {
     for raw in &spellings {
         let err = f.fail(&["registry", "add", raw]);
         assert!(
-            err.contains(&format!("repo {id} already registered")),
+            err.contains("repo demo (local) already registered"),
             "{raw}: {err}"
         );
     }
@@ -239,6 +239,76 @@ fn registering_names_the_stored_path_and_that_it_is_local() {
     assert!(out.contains("this machine only"), "{out}");
     let cfg = std::fs::read_to_string(f.data.join("wsp/config.yaml")).unwrap();
     assert!(cfg.contains(&format!("url: {want}")), "{cfg}");
+}
+
+/// Prose names a local repository `demo (local)`. The hash that keeps two paths
+/// apart is for config, mirrors and `--json`, where the identity stays whole.
+#[test]
+fn human_output_names_a_local_repo_without_its_hash() {
+    let f = Fixture::new();
+    let bare = f.bare().display().to_string();
+    let added = f.ok(&["registry", "add", &bare]);
+    let id = f.registry()[0]["identity"].as_str().unwrap().to_string();
+    let hash = id.split('/').nth(1).unwrap().to_string();
+    assert_eq!(hash.len(), 12, "{id}");
+
+    let created = f.ok(&["new", "ws", "demo"]);
+    let second = f.ok(&["new", "ws2", "demo"]);
+    let moved = f.src().join("moved.git");
+    std::fs::rename(f.bare(), &moved).unwrap();
+    let doctor = f.wsp(&["doctor"]);
+    let doctor = String::from_utf8_lossy(&doctor.stderr).to_string();
+    let doctor_json = f.wsp(&["doctor", "--json"]);
+    let doctor_json = String::from_utf8_lossy(&doctor_json.stdout).to_string();
+    std::fs::rename(&moved, f.bare()).unwrap();
+    let removed = f.ok(&["registry", "rm", "demo"]);
+
+    for (what, out) in [
+        ("registry add", &added),
+        ("new", &created),
+        ("second new", &second),
+        ("registry rm", &removed),
+    ] {
+        assert!(out.contains("demo (local)"), "{what}: {out}");
+        assert!(!out.contains(&hash), "{what} shows the hash: {out}");
+    }
+    assert!(added.contains("Registered demo (local) from "), "{added}");
+    assert!(removed.contains("Removed demo (local)"), "{removed}");
+
+    // The warning names the repo plainly, and the recovery commands still carry
+    // the identity the user has to type.
+    assert!(
+        doctor.contains("demo (local): local repo path missing"),
+        "{doctor}"
+    );
+    assert!(
+        doctor.contains(&format!("wsp registry rm {id}")),
+        "{doctor}"
+    );
+
+    // Structured output is unchanged.
+    assert!(doctor_json.contains(&id), "{doctor_json}");
+    let v: serde_json::Value = serde_json::from_str(&doctor_json).unwrap();
+    let check = v["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["check"] == "local-repo-missing")
+        .unwrap();
+    assert_eq!(check["details"]["identity"], id.as_str());
+}
+
+#[test]
+fn json_output_keeps_the_whole_local_identity() {
+    let f = Fixture::new();
+    f.ok(&["registry", "add", &f.bare().display().to_string()]);
+    let id = f.registry()[0]["identity"].as_str().unwrap().to_string();
+    assert!(id.starts_with("local/") && id.ends_with("/demo"), "{id}");
+    f.ok(&["new", "ws", "demo"]);
+    let ws = f.workspaces().join("ws");
+    let out = f.wsp_in(&ws, &["repo", "ls", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["repos"][0]["identity"], id.as_str(), "{v}");
 }
 
 #[test]

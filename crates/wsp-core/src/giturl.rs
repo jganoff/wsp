@@ -103,6 +103,18 @@ pub fn is_local(url: &str) -> bool {
     local_path::is_absolute(url)
 }
 
+/// The identity as prose for a person: a local repository's `local/<hash>/<name>`
+/// reads `<name> (local)`, because the hash only keeps two paths apart. Every
+/// other identity is returned unchanged. Structured output, config and
+/// arguments keep the real identity.
+pub fn display_identity(identity: &str) -> String {
+    let mut parts = identity.splitn(3, '/');
+    match (parts.next(), parts.next(), parts.next()) {
+        (Some(host), Some(_), Some(name)) if host == local_path::HOST => format!("{name} (local)"),
+        _ => identity.to_string(),
+    }
+}
+
 /// A hosted URL must not claim the host that names local repositories, or it
 /// could forge the identity of a local one.
 fn reject_reserved_host(p: Parsed) -> Result<Parsed> {
@@ -441,6 +453,37 @@ mod tests {
         ];
         let set: std::collections::HashSet<_> = distinct.iter().collect();
         assert_eq!(set.len(), distinct.len(), "{distinct:?}");
+    }
+
+    #[test]
+    fn display_identity_hides_only_the_local_hash() {
+        let cases = [
+            ("local/50f0c66bb9d6/demo", "demo (local)"),
+            ("local/50f0c66bb9d6/my.repo-1", "my.repo-1 (local)"),
+            ("local/50f0c66bb9d6/a b", "a b (local)"),
+            ("github.com/acme/api", "github.com/acme/api"),
+            (
+                "gitlab.example.com/group/repo",
+                "gitlab.example.com/group/repo",
+            ),
+            ("git.example.com/local/repo", "git.example.com/local/repo"),
+            ("localhost/a/b", "localhost/a/b"),
+            ("local.test/me/demo", "local.test/me/demo"),
+            ("local/50f0c66bb9d6", "local/50f0c66bb9d6"),
+            ("local", "local"),
+            ("", ""),
+            ("demo", "demo"),
+        ];
+        for (identity, want) in cases {
+            assert_eq!(display_identity(identity), want, "{identity:?}");
+        }
+    }
+
+    #[test]
+    fn display_identity_matches_what_parse_gives_a_local_path() {
+        let id = parse("/srv/git/demo.git").unwrap().identity();
+        assert!(id.starts_with("local/"), "{id}");
+        assert_eq!(display_identity(&id), "demo (local)");
     }
 
     /// The identity is derived from the path alone, so it is stable across

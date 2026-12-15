@@ -558,7 +558,7 @@ try {
         )
         foreach ($spelling in $lrSpellings) {
             $lrOut = Wsp registry add $spelling
-            if ($global:LastRc -eq 0 -or -not $lrOut.Contains("repo $lrId already registered")) { $lrSame = $false }
+            if ($global:LastRc -eq 0 -or -not $lrOut.Contains("repo local-demo (local) already registered")) { $lrSame = $false }
         }
         $lrCount = @((& $Wsp registry ls --json 2>$null | Out-String | ConvertFrom-Json).repos).Count
         if ($lrSame -and $lrCount -eq 1) { Ok "every spelling of a local path is one repository" }
@@ -585,6 +585,12 @@ try {
             $_.check -eq 'local-repo-missing' -and $_.status -eq 'warn' -and $_.message.Contains($lrId) })
         if ($lrSyncRc -ne 0 -and $lrMissing.Count -eq 1) { Ok "a moved local repository fails closed and doctor names it" }
         else { Bad "moved local repository: sync exited $lrSyncRc, doctor reported $($lrMissing.Count) check(s)" }
+        $lrText = (& $Wsp doctor 2>&1 | Out-String)
+        if ($lrText.Contains("local-demo (local): local repo path missing") -and
+            $lrText.Contains("wsp registry rm $lrId") -and
+            -not $lrText.Contains("$lrId`: local repo path missing")) {
+            Ok "doctor names a local repository without its hash"
+        } else { Bad "doctor did not name the local repository plainly: $lrText" }
         Move-Item -LiteralPath ($lrBare + ".moved") -Destination $lrBare
         [void](Wsp rm $lrws --force)
         if ($global:LastRc -ne 0) { Bad "local repository fixture workspace cleanup failed" }

@@ -48,8 +48,8 @@ pub(crate) fn prefetch_mirrors(mirrors: &[(String, PathBuf)]) {
         return;
     }
     fetch_mirrors_observed(mirrors, true, |id, result| match result {
-        Ok(()) => progress::eprintln!("  ok    {}", id),
-        Err(e) => progress::eprintln!("  FAIL  {} ({})", id, e),
+        Ok(()) => progress::eprintln!("  ok    {}", giturl::display_identity(id)),
+        Err(e) => progress::eprintln!("  FAIL  {} ({})", giturl::display_identity(id), e),
     });
 }
 

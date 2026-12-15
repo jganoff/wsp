@@ -297,9 +297,15 @@ fn ensure_registered(paths: &Paths, identity: &str, url: &str) -> Result<()> {
     let parsed = giturl::parse(url)?;
     let cfg = config::Config::load_from(&paths.config_path)?;
     if !cfg.repos.contains_key(identity) {
-        let operation = wsp_core::progress::Progress::start(format!("Registering {identity}"));
+        let operation = wsp_core::progress::Progress::start(format!(
+            "Registering {}",
+            wsp_core::giturl::display_identity(identity)
+        ));
         mirror::clone(&paths.mirrors_dir, &parsed, url)?;
-        operation.update(format!("Initial fetch for {identity}"));
+        operation.update(format!(
+            "Initial fetch for {}",
+            wsp_core::giturl::display_identity(identity)
+        ));
         mirror::fetch(&paths.mirrors_dir, &parsed)?;
         wsp_core::crash_barrier!(
             wsp_core::crash_barrier::Operation::Add,

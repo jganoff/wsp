@@ -520,7 +520,7 @@ if git init -q --initial-branch=main "$lr_src" \
     lr_same=1
     for spelling in "./local-demo.git" "$lr_bare/" "file://$lr_bare" "$sandbox/../$(basename "$sandbox")/local-demo.git"; do
         lr_out=$("$WSP" registry add "$spelling" 2>&1) && lr_same=0
-        printf '%s' "$lr_out" | grep -qF "repo $lr_id already registered" || lr_same=0
+        printf '%s' "$lr_out" | grep -qF "repo local-demo (local) already registered" || lr_same=0
     done
     [ "$lr_same" -eq 1 ] && [ "$("$WSP" registry ls --json | jq '.repos | length')" = 1 ] \
         && ok "every spelling of a local path is one repository" \
@@ -553,6 +553,17 @@ if git init -q --initial-branch=main "$lr_src" \
         else
             bad "doctor did not report the moved local repository: $(cat "$lr_doctor")"
         fi
+        lr_hash=${lr_id#local/}
+        lr_hash=${lr_hash%%/*}
+        lr_text=$("$WSP" doctor 2>&1 || true)
+        case "$lr_text" in
+            *"local-demo (local): local repo path missing"*"wsp registry rm $lr_id"*)
+                case "$lr_text" in
+                    *"local/$lr_hash/local-demo: "*) bad "doctor shows the hash in prose: $lr_text" ;;
+                    *) ok "doctor names a local repository without its hash" ;;
+                esac ;;
+            *) bad "doctor did not name the local repository plainly: $lr_text" ;;
+        esac
     fi
     mv "$lr_bare.moved" "$lr_bare"
     "$WSP" rm "$lrws" --force >/dev/null 2>&1 || bad "local repository fixture workspace cleanup failed"

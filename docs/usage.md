@@ -43,15 +43,18 @@ stores that path as the repository's URL.
 
 ```
 $ wsp registry add ./demo.git
-Registered local/c5dd9dc62aa6/demo from /srv/git/demo.git (this machine only)
+Registered demo (local) from /srv/git/demo.git (this machine only)
 ```
 
-A local repository is identified as `local/<hash>/<name>`. The hash is the first
+A local repository is identified as `local/<hash>/<name>`, but messages meant to
+be read call it `<name> (local)`; `--json` output, `wsp registry ls` and the
+commands that take an identity keep the whole thing. The hash is the first
 12 hex digits of the SHA-256 of the absolute path, so every spelling of one
 directory is one repository, and two directories with the same name stay
 distinct. `<name>` is the directory name with `.git` removed and anything other
 than letters, digits, `.`, `_` and `-` replaced by `_`. `wsp registry ls` shows
-the short name (`demo`) and the stored path. The host `local` is reserved; a
+the short name (`demo`) and the stored path, which tells apart two local
+repositories whose messages both read `demo (local)`. The host `local` is reserved; a
 hosted URL such as `git@local:a/b.git` is refused.
 
 Everything else works as for a hosted repository: wsp keeps a mirror,

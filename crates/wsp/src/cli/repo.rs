@@ -124,7 +124,10 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         }
     })?;
     let identity = parsed.identity();
-    let operation = wsp_core::progress::Progress::start(format!("Registering {identity}"));
+    let operation = wsp_core::progress::Progress::start(format!(
+        "Registering {}",
+        wsp_core::giturl::display_identity(&identity)
+    ));
 
     // Strip credentials from the URL before persisting; keep raw_url for the
     // actual clone so git can still authenticate if credentials were embedded.
@@ -138,21 +141,33 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     // Phase 1: pre-check under lock (fast, read-only)
     let snapshot = filelock::read_config(&paths.config_path)?;
     if snapshot.repos.contains_key(&identity) {
-        bail!("repo {} already registered", identity);
+        bail!(
+            "repo {} already registered",
+            giturl::display_identity(&identity)
+        );
     }
     if mirror::exists(&paths.mirrors_dir, &parsed) {
         bail!("mirror already exists for {}", identity);
     }
 
     // Phase 2: clone mirror + initial fetch (slow, no lock held)
-    operation.update(format!("Cloning mirror for {identity}"));
+    operation.update(format!(
+        "Cloning mirror for {}",
+        wsp_core::giturl::display_identity(&identity)
+    ));
     mirror::clone(&paths.mirrors_dir, &parsed, raw_url)
         .map_err(|e| anyhow::anyhow!("cloning: {}", e))?;
-    operation.update(format!("Initial fetch for {identity}"));
+    operation.update(format!(
+        "Initial fetch for {}",
+        wsp_core::giturl::display_identity(&identity)
+    ));
     mirror::fetch(&paths.mirrors_dir, &parsed)
         .map_err(|e| anyhow::anyhow!("initial fetch: {}", e))?;
 
-    operation.update(format!("Publishing registration for {identity}"));
+    operation.update(format!(
+        "Publishing registration for {}",
+        wsp_core::giturl::display_identity(&identity)
+    ));
     // Phase 3: register under lock (fast, re-check for concurrent add)
     let result = filelock::with_config(&paths.config_path, |cfg| {
         if cfg.repos.contains_key(&identity) {
@@ -189,10 +204,11 @@ pub fn run_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         }
     }
 
+    let shown = giturl::display_identity(&identity);
     let message = if giturl::is_local(&store_url) {
-        format!("Registered {identity} from {store_url} (this machine only)")
+        format!("Registered {shown} from {store_url} (this machine only)")
     } else {
-        format!("Registered {identity}")
+        format!("Registered {shown}")
     };
     Ok(Output::Mutation(MutationOutput::new(message)))
 }
@@ -295,7 +311,10 @@ fn import_repos(
             }
         };
         let identity = parsed.identity();
-        let operation = wsp_core::progress::Progress::start(format!("Registering {identity}"));
+        let operation = wsp_core::progress::Progress::start(format!(
+            "Registering {}",
+            wsp_core::giturl::display_identity(&identity)
+        ));
 
         if existing_identities.contains(&identity) {
             skipped.push(identity);
@@ -317,9 +336,15 @@ fn import_repos(
             continue;
         }
 
-        operation.update(format!("Cloning mirror for {identity}"));
+        operation.update(format!(
+            "Cloning mirror for {}",
+            wsp_core::giturl::display_identity(&identity)
+        ));
         if let Err(e) = mirror::clone(&paths.mirrors_dir, &parsed, url).and_then(|_| {
-            operation.update(format!("Initial fetch for {identity}"));
+            operation.update(format!(
+                "Initial fetch for {}",
+                wsp_core::giturl::display_identity(&identity)
+            ));
             mirror::fetch(&paths.mirrors_dir, &parsed)
         }) {
             failed.push(ImportFailure {
@@ -548,13 +573,16 @@ pub fn run_remove(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     })?;
 
     // Phase 3: remove mirror (no lock held, idempotent — tolerates already-removed)
-    let _operation = wsp_core::progress::Progress::start(format!("Removing mirror for {identity}"));
+    let _operation = wsp_core::progress::Progress::start(format!(
+        "Removing mirror for {}",
+        wsp_core::giturl::display_identity(&identity)
+    ));
     mirror::remove(&paths.mirrors_dir, &parsed)
         .map_err(|e| anyhow::anyhow!("removing mirror: {}", e))?;
 
     Ok(Output::Mutation(MutationOutput::new(format!(
         "Removed {}",
-        identity
+        giturl::display_identity(&identity)
     ))))
 }
 

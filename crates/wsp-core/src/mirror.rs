@@ -12,8 +12,10 @@ pub fn dir(mirrors_dir: &Path, parsed: &Parsed) -> PathBuf {
 
 pub fn clone(mirrors_dir: &Path, parsed: &Parsed, url: &str) -> Result<()> {
     let _git_policy = crate::git_policy::repository(&parsed.identity());
-    let operation =
-        crate::progress::Progress::start(format!("Creating mirror for {}", parsed.identity()));
+    let operation = crate::progress::Progress::start(format!(
+        "Creating mirror for {}",
+        crate::giturl::display_identity(&parsed.identity())
+    ));
     let dest = dir(mirrors_dir, parsed);
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
@@ -24,9 +26,15 @@ pub fn clone(mirrors_dir: &Path, parsed: &Parsed, url: &str) -> Result<()> {
         .prefix(".wsp-clone-")
         .tempdir_in(dest.parent().expect("mirror directory has a parent"))?;
     let staged_mirror = staging.path().join("mirror.git");
-    operation.update(format!("Cloning mirror for {}", parsed.identity()));
+    operation.update(format!(
+        "Cloning mirror for {}",
+        crate::giturl::display_identity(&parsed.identity())
+    ));
     git::clone_bare(url, &staged_mirror)?;
-    operation.update(format!("Configuring mirror for {}", parsed.identity()));
+    operation.update(format!(
+        "Configuring mirror for {}",
+        crate::giturl::display_identity(&parsed.identity())
+    ));
     git::configure_fetch_refspec(&staged_mirror)?;
     fs::rename(&staged_mirror, &dest)?;
     Ok(())
@@ -35,15 +43,19 @@ pub fn clone(mirrors_dir: &Path, parsed: &Parsed, url: &str) -> Result<()> {
 /// Fetch a mirror with pruning enabled.
 pub fn fetch(mirrors_dir: &Path, parsed: &Parsed) -> Result<()> {
     let _git_policy = crate::git_policy::repository(&parsed.identity());
-    let _operation =
-        crate::progress::Progress::start(format!("Fetching mirror for {}", parsed.identity()));
+    let _operation = crate::progress::Progress::start(format!(
+        "Fetching mirror for {}",
+        crate::giturl::display_identity(&parsed.identity())
+    ));
     let d = dir(mirrors_dir, parsed);
     git::fetch(&d, true)
 }
 
 pub fn remove(mirrors_dir: &Path, parsed: &Parsed) -> Result<()> {
-    let _operation =
-        crate::progress::Progress::start(format!("Removing mirror for {}", parsed.identity()));
+    let _operation = crate::progress::Progress::start(format!(
+        "Removing mirror for {}",
+        crate::giturl::display_identity(&parsed.identity())
+    ));
     let d = dir(mirrors_dir, parsed);
     match fs::remove_dir_all(d) {
         Ok(()) => Ok(()),

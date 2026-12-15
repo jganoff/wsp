@@ -1863,7 +1863,11 @@ fn check_local_repo_paths(cfg: &config::Config, checks: &mut Vec<DoctorCheck>) {
             fixable: false,
             details: Some(serde_json::json!({ "identity": identity, "path": url })),
         });
-        wsp_core::progress::eprintln!("  ⚠ {}: local repo path missing: {}", identity, url);
+        wsp_core::progress::eprintln!(
+            "  ⚠ {}: local repo path missing: {}",
+            giturl::display_identity(identity),
+            url
+        );
         wsp_core::progress::eprintln!(
             "      moved: `wsp registry rm {}`, `wsp registry add <new path>`, then \
              `git remote set-url origin <new path>` in each clone and `wsp doctor --fix` in its workspace",
