@@ -210,7 +210,8 @@ details.
 │   ├── .wsp.yaml              # workspace metadata
 │   ├── AGENTS.md              # instructions for coding agents
 │   ├── CLAUDE.md              # imports AGENTS.md
-│   ├── .claude/skills/        # workspace skills for agents
+│   ├── .claude/skills/        # workspace skills for agents (Claude Code)
+│   ├── .agents/skills/        # same skills (Codex, Gemini CLI, Cursor)
 │   ├── orders/                # normal local clones
 │   ├── payments/
 │   └── dashboard/
@@ -221,6 +222,19 @@ Registered repositories have a bare local mirror. Workspace clones reuse its
 Git objects through local hardlinks where the filesystem allows it and copy them
 otherwise, while each clone keeps a single `origin` pointing to the real
 upstream.
+
+Codex looks for `.agents/skills` from the directory you start it in up to its
+project root, which is the nearest directory containing `.git`. Started at the
+workspace root it finds the skills. Started inside a member repo, the root is
+that repo, so tell Codex that the workspace is the project instead:
+
+```bash
+codex -c 'project_root_markers=[".wsp.yaml"]'
+```
+
+Setting `project_root_markers` in `~/.codex/config.toml` makes that permanent,
+but it applies to every repo you open, including ones outside a workspace, so
+the per-launch flag (or a shell alias) is the safer form.
 
 ## Other installation methods
 
