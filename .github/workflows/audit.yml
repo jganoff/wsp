@@ -42,7 +42,7 @@ jobs:
       # lockfile, allowing transitive dependency updates to break the pinned
       # Rust toolchain before the audit can run. Preinstall a pinned binary so
       # the action can go straight to the audit.
-      - uses: taiki-e/install-action@ba5e746c23a7afe3397118297613968c6e2d46e6 # v2.90.16
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
         with:
           tool: cargo-audit@0.22.2
 
@@ -54,7 +54,7 @@ jobs:
       # Dependabot tracks SHA pins by their latest *tag*, so it may propose
       # moving this back to v2.0.0. That would reintroduce the warning; take
       # the bump only once a release newer than v2.0.0 exists.
-      - uses: rustsec/audit-check@858dc40f52ca2b8570b7a997c1c4e35c6fc9a432 # main, post-v2.0.0
+      - uses: rustsec/audit-check@e60d118ced3b46aa382eec6fa3ec11d436c7e1b1 # main, post-v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
