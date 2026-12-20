@@ -11,6 +11,7 @@ mod cli;
 mod context;
 mod git_access;
 mod hints;
+mod local_repo;
 mod output;
 mod pager;
 mod pr;

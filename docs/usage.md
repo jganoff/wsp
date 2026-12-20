@@ -34,6 +34,65 @@ Cloning git@github.com:acme/api-gateway.git...
 Registered github.com/acme/api-gateway
 ```
 
+#### Local repositories
+
+The argument may also be a directory on this machine: an absolute path,
+a relative one (`./demo.git`, `../x`), `~/demo.git`, a `file:///` URL, or a
+symlink to any of these. wsp resolves it to the real absolute path once, and
+stores that path as the repository's URL.
+
+```
+$ wsp registry add ./demo.git
+Registered demo (local) from /srv/git/demo.git (this machine only)
+```
+
+A local repository is identified as `local/<hash>/<name>`, but messages meant to
+be read call it `<name> (local)`; `--json` output, `wsp registry ls` and the
+commands that take an identity keep the whole thing. The hash is the first
+12 hex digits of the SHA-256 of the absolute path, so every spelling of one
+directory is one repository, and two directories with the same name stay
+distinct. `<name>` is the directory name with `.git` removed and anything other
+than letters, digits, `.`, `_` and `-` replaced by `_`. `wsp registry ls` shows
+the short name (`demo`) and the stored path, which tells apart two local
+repositories whose messages both read `demo (local)`. The host `local` is reserved; a
+hosted URL such as `git@local:a/b.git` is refused.
+
+Everything else works as for a hosted repository: wsp keeps a mirror,
+`wsp new` clones from it, and the clone's `origin` is your path, so the clone
+looks like an ordinary `git clone` of that directory. `wsp sync` and
+`wsp fetch` pick up commits you add to the source, and `wsp rm` applies the
+usual unsaved-work checks.
+
+Things to know:
+
+- **Not portable.** The path is machine-specific. A `.wsp.yaml` or registry
+  copied to another machine names a directory that may not exist there. The
+  same path on another machine gives the same identity, so workspaces
+  interoperate where a mount lives at the same place.
+- **The path is the identity.** If the repository moves, wsp cannot find it:
+  `wsp sync` reports a fetch failure for that repo (existing clones keep
+  working from the mirror), and `wsp doctor` reports `local-repo-missing`.
+  To recover, run `wsp registry rm <old>` and `wsp registry add <new path>`,
+  then in each clone `git remote set-url origin <new path>` and
+  `wsp doctor --fix` inside its workspace.
+- **The repository must be owned by you.** wsp runs git without your global
+  config, so `safe.directory` is not honoured, and git refuses a repository
+  owned by another user ("detected dubious ownership"). Fix the ownership.
+- A directory inside wsp's own data directory (mirrors, workspaces, gc,
+  templates) is refused.
+- A bare name such as `demo.git` is not treated as a path, because it is
+  indistinguishable from a repo name. Write `./demo.git`.
+
+If you need a name that survives moving the repository, or is the same on every
+machine, register a placeholder hosted URL and map it to the path with Git's
+`url.<base>.insteadOf`. wsp keeps the placeholder as the registered URL and the
+clone's `origin`, and only Git's connection changes (see `wsp repo add` below):
+
+```
+$ git config --global url."/srv/git/".insteadOf "git@local.test:me/"
+$ wsp registry add git@local.test:me/demo.git
+```
+
 ### `wsp registry ls`
 
 List all registered repositories.
@@ -255,7 +314,7 @@ Workspace created: /Users/you/dev/workspaces/add-billing
 
 Add repos to the current workspace. Must be run from inside a workspace
 directory. A registered identity uses the shared mirror as usual. A Git URL
-can also be added directly, including in an isolated mounted workspace with no
+or a local path (see `wsp registry add`) can also be added directly, including in an isolated mounted workspace with no
 accessible wsp data directory. Direct adds clone from the supplied URL and retain it as that clone’s `origin`; they do not create a registry entry or shared mirror.
 Re-running the same add later on a host preserves that workspace-local member.
 Git `url.*.insteadOf` rules apply to direct clones, direct fetches, and mirror

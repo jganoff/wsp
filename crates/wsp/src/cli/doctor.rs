@@ -164,6 +164,9 @@ pub fn run_context(
                 }
             }
 
+            // Local repositories still exist at the path they were registered by
+            check_local_repo_paths(&cfg, &mut checks);
+
             // G1. Orphaned mirrors — mirrors dir entries with no config entry
             check_orphaned_mirrors(paths, &cfg, fix, &mut checks, &mut fixed);
 
@@ -1814,6 +1817,65 @@ fn check_gc_disk_usage(paths: &Paths, checks: &mut Vec<DoctorCheck>) {
     wsp_core::progress::eprintln!("  ✓ gc disk usage: {}", human);
 }
 
+/// Registered local repositories exist where their URL says they do.
+///
+/// A moved or deleted source makes every fetch fail while workspaces keep
+/// working from the mirror, so it is reported rather than left to surface as a
+/// per-repo fetch error. Not fixable: the new location is the user's to name.
+fn check_local_repo_paths(cfg: &config::Config, checks: &mut Vec<DoctorCheck>) {
+    let _progress = wsp_core::progress::Progress::start("Checking local repository paths");
+    let local: Vec<(&String, &String)> = cfg
+        .repos
+        .iter()
+        .filter(|(_, entry)| giturl::is_local(&entry.url))
+        .map(|(identity, entry)| (identity, &entry.url))
+        .collect();
+    if local.is_empty() {
+        return;
+    }
+    let missing: Vec<_> = local
+        .iter()
+        .filter(|(_, url)| !std::path::Path::new(url.as_str()).is_dir())
+        .collect();
+    if missing.is_empty() {
+        checks.push(DoctorCheck {
+            scope: "global".into(),
+            check: "local-repo-missing".into(),
+            status: CheckStatus::Ok,
+            message: format!("{} local repo path(s) present", local.len()),
+            fixable: false,
+            details: None,
+        });
+        wsp_core::progress::eprintln!("  ✓ {} local repo path(s) present", local.len());
+        return;
+    }
+    for (identity, url) in missing {
+        checks.push(DoctorCheck {
+            scope: "global".into(),
+            check: "local-repo-missing".into(),
+            status: CheckStatus::Warn,
+            message: format!(
+                "{identity}: local repo path missing: {url} — if it moved, run \
+                 `wsp registry rm {identity}` then `wsp registry add <new path>`, set \
+                 `git remote set-url origin <new path>` in each clone and run \
+                 `wsp doctor --fix` in its workspace; if it is gone, `wsp registry rm {identity}`"
+            ),
+            fixable: false,
+            details: Some(serde_json::json!({ "identity": identity, "path": url })),
+        });
+        wsp_core::progress::eprintln!(
+            "  ⚠ {}: local repo path missing: {}",
+            giturl::display_identity(identity),
+            url
+        );
+        wsp_core::progress::eprintln!(
+            "      moved: `wsp registry rm {}`, `wsp registry add <new path>`, then \
+             `git remote set-url origin <new path>` in each clone and `wsp doctor --fix` in its workspace",
+            identity
+        );
+    }
+}
+
 /// G7. Template repos parseable — all repo URLs in templates parse via giturl.
 fn check_template_repos_parseable(paths: &Paths, checks: &mut Vec<DoctorCheck>) {
     let _progress = wsp_core::progress::Progress::start("Checking template repository URLs");
@@ -3081,6 +3143,73 @@ mod tests {
         assert_eq!(checks[0].check, "orphaned-mirrors");
         assert_eq!(checks[0].status, CheckStatus::Warn);
         assert!(checks[0].message.contains("orphan"));
+    }
+
+    fn config_with_urls(urls: &[(&str, &str)]) -> config::Config {
+        config::Config {
+            repos: urls
+                .iter()
+                .map(|(id, url)| {
+                    (
+                        id.to_string(),
+                        config::RepoEntry {
+                            url: url.to_string(),
+                            added: chrono::Utc::now(),
+                            setup_commands: None,
+                            extra: Default::default(),
+                        },
+                    )
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn local_repo_paths_are_reported_when_missing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let present = tmp.path().join("present.git");
+        fs::create_dir_all(&present).unwrap();
+        let present = present.to_str().unwrap().replace('\\', "/");
+        let gone = format!(
+            "{}/gone.git",
+            tmp.path().to_str().unwrap().replace('\\', "/")
+        );
+        let cfg = config_with_urls(&[
+            ("github.com/acme/hosted", "git@github.com:acme/hosted.git"),
+            ("local/aaaaaaaaaaaa/present", &present),
+            ("local/bbbbbbbbbbbb/gone", &gone),
+        ]);
+        let mut checks = Vec::new();
+        check_local_repo_paths(&cfg, &mut checks);
+
+        assert_eq!(checks.len(), 1, "{checks:?}");
+        let c = &checks[0];
+        assert_eq!(c.check, "local-repo-missing");
+        assert_eq!(c.status, CheckStatus::Warn);
+        assert!(
+            c.message.contains("local/bbbbbbbbbbbb/gone"),
+            "{}",
+            c.message
+        );
+        assert!(c.message.contains(&gone), "{}", c.message);
+        assert!(c.message.contains("wsp registry add"), "{}", c.message);
+        assert!(!c.message.contains("present"), "{}", c.message);
+    }
+
+    #[test]
+    fn local_repo_paths_are_silent_without_local_repos_and_ok_when_present() {
+        let mut checks = Vec::new();
+        let cfg = config_with_urls(&[("github.com/acme/hosted", "git@github.com:acme/hosted.git")]);
+        check_local_repo_paths(&cfg, &mut checks);
+        assert!(checks.is_empty(), "{checks:?}");
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().to_str().unwrap().replace('\\', "/");
+        let cfg = config_with_urls(&[("local/aaaaaaaaaaaa/x", &dir)]);
+        check_local_repo_paths(&cfg, &mut checks);
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].status, CheckStatus::Ok);
     }
 
     #[test]

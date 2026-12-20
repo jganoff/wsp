@@ -63,7 +63,10 @@ pub fn run_context(
     let mut repos = Vec::new();
     for identity in meta.repos.keys() {
         let _git_policy = wsp_core::git_policy::repository(identity);
-        let _progress = wsp_core::progress::Progress::start(format!("Reading log for {identity}"));
+        let _progress = wsp_core::progress::Progress::start(format!(
+            "Reading log for {}",
+            wsp_core::giturl::display_identity(identity)
+        ));
         let dir_name = match meta.dir_name(identity) {
             Ok(d) => d,
             Err(e) => {

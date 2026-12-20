@@ -32,8 +32,10 @@ pub(crate) fn refresh_clone(
     direct_reason: Option<&'static str>,
 ) -> Result<RefreshResult> {
     let _git_policy = wsp_core::git_policy::repository(identity);
-    let operation =
-        wsp_core::progress::Progress::start(format!("Validating {identity} for refresh"));
+    let operation = wsp_core::progress::Progress::start(format!(
+        "Validating {} for refresh",
+        wsp_core::giturl::display_identity(identity)
+    ));
     workspace_add::validate_clone(workspace_root, clone_dir, identity, None)?;
     if allow_mirror_write
         && let Some(paths) = paths
@@ -59,9 +61,15 @@ pub(crate) fn refresh_clone(
                 wsp_core::crash_barrier::Point::RefreshSelected,
                 false,
             )?;
-            operation.update(format!("Fetching mirror for {identity}"));
+            operation.update(format!(
+                "Fetching mirror for {}",
+                wsp_core::giturl::display_identity(identity)
+            ));
             git::fetch(&mirror_dir, prune)?;
-            operation.update(format!("Propagating fetched refs to {identity}"));
+            operation.update(format!(
+                "Propagating fetched refs to {}",
+                wsp_core::giturl::display_identity(identity)
+            ));
             git::fetch_from_path(
                 clone_dir,
                 &mirror_dir,
@@ -84,7 +92,10 @@ pub(crate) fn refresh_clone(
     // Capture and verify the actual origin immediately before spawning Git.
     // The captured URL is passed as a command-line config override so a later
     // `.git/config` replacement cannot redirect this fetch.
-    operation.update(format!("Validating origin for {identity}"));
+    operation.update(format!(
+        "Validating origin for {}",
+        wsp_core::giturl::display_identity(identity)
+    ));
     let refspecs = git::remote_fetch_refspecs(clone_dir, "origin")?;
     let origin = git::remote_get_configured_url(clone_dir, "origin")?;
     if giturl::parse(origin.trim())?.identity() != identity {
@@ -100,7 +111,10 @@ pub(crate) fn refresh_clone(
         wsp_core::crash_barrier::Point::RefreshSelected,
         false,
     )?;
-    operation.update(format!("Fetching origin for {identity}"));
+    operation.update(format!(
+        "Fetching origin for {}",
+        wsp_core::giturl::display_identity(identity)
+    ));
     git::fetch_remote_at_url_with_refspecs(clone_dir, "origin", &origin, &refspecs, prune)?;
     wsp_core::crash_barrier!(
         wsp_core::crash_barrier::Operation::Refresh,

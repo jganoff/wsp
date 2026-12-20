@@ -10,7 +10,8 @@ wsp is a Cargo workspace split into two crates:
 |--------|---------|
 | `src/config.rs` | Config loading/saving, XDG paths, dangerous git key denylist |
 | `src/git.rs` | Git command execution wrapper |
-| `src/giturl.rs` | URL parsing and shortname resolution |
+| `src/giturl.rs` | URL parsing and shortname resolution. `parse` is pure: no filesystem access |
+| `src/local_path.rs` | Local repositories: the `local/<hash>/<name>` identity (lexical) and `resolve`, which turns what a user typed (relative, `~`, `file:`, symlink) into the absolute path that is stored |
 | `src/mirror.rs` | Bare clone management |
 | `src/workspace.rs` | Workspace CRUD and clone ops |
 | `src/gc.rs` | Deferred deletion and recovery (gc pattern) |
