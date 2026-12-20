@@ -1,0 +1,5 @@
+{"version": 2, "width": 100, "height": 12, "timestamp": 1797742295, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.004532, "o", "$ wsp registry add ./plain\r\n"]
+[0.7288, "o", "Error: cloning: /tmp/wspdemo/src/plain is not a Git repository\r\n"]
+[1.734359, "o", "$ find /tmp/wspdemo/data -mindepth 1\r\n"]
+[2.448631, "o", "/tmp/wspdemo/data/wsp\r\n/tmp/wspdemo/data/wsp/config.yaml.lock\r\n"]
