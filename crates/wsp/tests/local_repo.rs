@@ -542,6 +542,24 @@ fn refused_inputs_say_why_and_write_nothing() {
 }
 
 #[test]
+fn a_directory_that_is_not_a_repository_is_refused_cleanly() {
+    let f = Fixture::new();
+    let plain = f.src().join("plain");
+    let inside_a_repo = f.work().join("sub");
+    std::fs::create_dir_all(&plain).unwrap();
+    std::fs::create_dir_all(&inside_a_repo).unwrap();
+    let data_before = tree(&f.data);
+    for dir in [plain, inside_a_repo] {
+        let input = dir.display().to_string();
+        let err = f.fail(&["registry", "add", &input]);
+        assert!(err.contains("is not a Git repository"), "{input}: {err}");
+        assert!(!err.contains("fatal:"), "{input}: {err}");
+        assert!(!err.contains(".wsp-clone-"), "{input}: {err}");
+    }
+    assert_eq!(tree(&f.data), data_before, "a failed add left files behind");
+}
+
+#[test]
 fn a_bare_directory_name_suggests_the_dotted_form() {
     let f = Fixture::new();
     let err = f.fail(&["registry", "add", "demo.git"]);

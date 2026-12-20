@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 
 use crate::git;
 use crate::giturl::Parsed;
@@ -16,6 +16,9 @@ pub fn clone(mirrors_dir: &Path, parsed: &Parsed, url: &str) -> Result<()> {
         "Creating mirror for {}",
         crate::giturl::display_identity(&parsed.identity())
     ));
+    if crate::giturl::is_local(url) {
+        require_local_repository(url)?;
+    }
     let dest = dir(mirrors_dir, parsed);
     if let Some(parent) = dest.parent() {
         fs::create_dir_all(parent)?;
@@ -37,6 +40,16 @@ pub fn clone(mirrors_dir: &Path, parsed: &Parsed, url: &str) -> Result<()> {
     ));
     git::configure_fetch_refspec(&staged_mirror)?;
     fs::rename(&staged_mirror, &dest)?;
+    Ok(())
+}
+
+/// Asks Git whether the directory holds a repository, before anything is
+/// created for it: a plain directory would otherwise fail inside `git clone`
+/// with Git's own wording and leave an empty mirror directory behind.
+fn require_local_repository(path: &str) -> Result<()> {
+    if git::run(None, &["ls-remote", "--quiet", "--", path]).is_err() {
+        bail!("{path} is not a Git repository");
+    }
     Ok(())
 }
 
