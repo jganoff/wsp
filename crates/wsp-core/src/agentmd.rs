@@ -721,7 +721,8 @@ mod tests {
     #[test]
     fn a_stub_keeps_the_embedded_frontmatter() {
         for (name, content) in SKILLS {
-            let (embedded, _) = split_frontmatter(content);
+            let embedded_lf = unix_newlines(content);
+            let (embedded, _) = split_frontmatter(&embedded_lf);
             let installed_stub = stub(name, content);
             let (installed, _) = split_frontmatter(&installed_stub);
             assert_eq!(installed, embedded, "{name}");
