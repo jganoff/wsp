@@ -117,7 +117,9 @@ in one place.
 Each workspace includes a generated `AGENTS.md` that identifies the workspace
 branch, maps repository names to directories, defines safe workspace
 boundaries, and points agents to per-repo instructions. `wsp` also installs
-skills so agents know which commands exist.
+skills so agents know which commands exist. The skill files only point at
+`wsp skill show <name>`, so what an agent reads always comes from the `wsp`
+binary you are running, and upgrading `wsp` updates it.
 
 ## Why not git worktrees?
 

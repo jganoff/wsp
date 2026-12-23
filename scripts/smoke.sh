@@ -95,6 +95,19 @@ if out=$("$WSP" sync --help 2>&1) && printf '%s' "$out" | grep -qF -- "--yes"; t
 else
     bad "sync --help does not expose --yes: $out"
 fi
+skills_serve=1
+for skill in wsp-manage wsp-report wsp-new-feature; do
+    out=$("$WSP" skill show "$skill" 2>&1) \
+        && [ -n "$out" ] && ! printf '%s' "$out" | grep -qF -- "is served by the installed" \
+        || skills_serve=0
+done
+if [ "$skills_serve" = 1 ] \
+    && ! "$WSP" skill show no-such-skill >/dev/null 2>&1 \
+    && "$WSP" skill show wsp-report --json 2>/dev/null | grep -qF '"name": "wsp-report"'; then
+    ok "skill show serves each bundled skill and rejects an unknown name"
+else
+    bad "skill show did not serve every bundled skill, or accepted an unknown name"
+fi
 if out=$("$WSP" sync --help 2>&1) && ! printf '%s' "$out" | grep -qF -- "--no-discover"; then
     ok "sync does not offer template discovery"
 else
@@ -235,12 +248,13 @@ if out=$("$WSP" new "$agentws" --empty 2>&1) \
     for skill in wsp-manage wsp-report wsp-new-feature; do
         [ -s "$agentdir/.agents/skills/$skill/SKILL.md" ] \
             && cmp -s "$agentdir/.claude/skills/$skill/SKILL.md" "$agentdir/.agents/skills/$skill/SKILL.md" \
+            && grep -qF "wsp skill show $skill" "$agentdir/.agents/skills/$skill/SKILL.md" \
             || skills_match=0
     done
     if [ "$skills_match" = 1 ]; then
-        ok "new installs the same skills under .claude/skills and .agents/skills"
+        ok "new installs skills under .claude/skills and .agents/skills that point at wsp skill show"
     else
-        bad "new did not install identical skills under .claude/skills and .agents/skills"
+        bad "new did not install identical skills under .claude/skills and .agents/skills that point at wsp skill show"
     fi
     cp "$agentdir/AGENTS.md" "$sandbox/agents-before"
     rm "$agentdir/CLAUDE.md"

@@ -6,7 +6,7 @@ user_invocable: true
 
 # Check Skill Registration
 
-Built-in skills live in one table, `SKILLS` in `crates/wsp-core/src/agentmd.rs`, and are written under every directory in `SKILL_HARNESS_DIRS` (`.claude`, `.agents`). `check_skill_harness_dir()` in `crates/wsp-core/src/workspace.rs` derives its managed sets from that same table, so `wsp rm` and `wsp rename` don't flag them as user content.
+Built-in skills live in one table, `SKILLS` in `crates/wsp-core/src/agentmd.rs`, and are written, as stubs that point at `wsp skill show <name>`, under every directory in `SKILL_HARNESS_DIRS` (`.claude`, `.agents`). `check_skill_harness_dir()` in `crates/wsp-core/src/workspace.rs` derives its managed sets from that same table, so `wsp rm` and `wsp rename` don't flag them as user content.
 
 ## Steps
 

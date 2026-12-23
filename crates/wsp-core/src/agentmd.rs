@@ -15,7 +15,9 @@ pub const CLAUDE_IMPORT: &str = "@AGENTS.md\n";
 /// Every bundled skill is written to each from the same embedded source.
 pub(crate) const SKILL_HARNESS_DIRS: [&str; 2] = [".claude", ".agents"];
 
-/// Bundled skills: directory name and embedded `SKILL.md` content.
+/// Bundled skills: directory name and embedded `SKILL.md` content. The embedded
+/// text is what `wsp skill show` prints; workspaces hold a stub that points at
+/// it (see [`stub`]).
 pub(crate) const SKILLS: [(&str, &str); 3] = [
     (
         "wsp-manage",
@@ -30,6 +32,74 @@ pub(crate) const SKILLS: [(&str, &str); 3] = [
         include_str!("../../../skills/wsp-new-feature/SKILL.md"),
     ),
 ];
+
+/// A bundled skill as `wsp skill show` serves it.
+pub struct BundledSkill {
+    pub name: &'static str,
+    pub description: String,
+    /// The instructions, without the frontmatter harnesses read for discovery.
+    pub body: String,
+}
+
+/// Names of the bundled skills, in install order.
+pub fn skill_names() -> Vec<&'static str> {
+    SKILLS.iter().map(|(name, _)| *name).collect()
+}
+
+/// The bundled skill called `name`, if there is one.
+pub fn bundled_skill(name: &str) -> Option<BundledSkill> {
+    let (name, content) = SKILLS.iter().find(|(n, _)| *n == name)?;
+    let content = unix_newlines(content);
+    let (frontmatter, body) = split_frontmatter(&content);
+    Some(BundledSkill {
+        name,
+        description: frontmatter_value(frontmatter, "description")
+            .unwrap_or_default()
+            .to_string(),
+        body: body.trim_start_matches('\n').to_string(),
+    })
+}
+
+/// A checkout with `core.autocrlf` embeds the skill files with CRLF line
+/// endings; everything below reads them with LF.
+fn unix_newlines(content: &str) -> String {
+    content.replace("\r\n", "\n")
+}
+
+/// Splits `---\n...\n---\n` frontmatter from the text after it. Text without
+/// frontmatter comes back whole as the body.
+fn split_frontmatter(content: &str) -> (&str, &str) {
+    let Some(rest) = content.strip_prefix("---\n") else {
+        return ("", content);
+    };
+    match rest.find("\n---\n") {
+        Some(end) => (&rest[..end + 1], &rest[end + "\n---\n".len()..]),
+        None => ("", content),
+    }
+}
+
+fn frontmatter_value<'a>(frontmatter: &'a str, key: &str) -> Option<&'a str> {
+    frontmatter
+        .lines()
+        .find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))
+        .map(str::trim)
+}
+
+/// What a workspace holds for a skill: the embedded frontmatter, so harnesses
+/// still discover it by name and description, and a body that sends the agent
+/// to the binary for the instructions. The text therefore always matches the
+/// installed version, and an upgrade needs no rewrite of any workspace.
+fn stub(name: &str, content: &str) -> String {
+    let content = unix_newlines(content);
+    let (frontmatter, _) = split_frontmatter(&content);
+    format!(
+        "---\n{frontmatter}---\n\n\
+         This skill is served by the installed `wsp` binary, so it always matches \
+         the version you are running.\n\n\
+         Run `wsp skill show {name}` and follow the instructions it prints. \
+         If `wsp` is not installed, tell the user instead of guessing.\n"
+    )
+}
 
 /// Generate or update AGENTS.md, CLAUDE.md import, and workspace skills.
 pub fn update(ws_dir: &Path, metadata: &Metadata) -> Result<()> {
@@ -297,7 +367,7 @@ fn install_skill(ws_dir: &Path) -> Result<()> {
             let dir = ws_dir.join(harness).join("skills").join(name);
             fs::create_dir_all(&dir)
                 .with_context(|| format!("creating {harness}/skills/{name} directory"))?;
-            fs::write(dir.join("SKILL.md"), content)
+            fs::write(dir.join("SKILL.md"), stub(name, content))
                 .with_context(|| format!("writing {harness}/skills/{name}/SKILL.md"))?;
         }
     }
@@ -619,7 +689,7 @@ mod tests {
     }
 
     #[test]
-    fn harness_skill_dirs_hold_identical_copies_of_the_embedded_source() {
+    fn harness_skill_dirs_hold_identical_stubs_that_point_at_the_binary() {
         let tmp = tempfile::tempdir().unwrap();
         let ws_dir = tmp.path();
         update(ws_dir, &make_metadata("ws", "ws", &[])).unwrap();
@@ -632,14 +702,70 @@ mod tests {
                     .join("skills")
                     .join(name)
                     .join("SKILL.md");
-                assert_eq!(
-                    fs::read_to_string(&path).unwrap(),
-                    content,
+                let installed = fs::read_to_string(&path).unwrap();
+                assert_eq!(installed, stub(name, content), "{}", path.display());
+                assert!(
+                    installed.contains(&format!("wsp skill show {name}")),
                     "{}",
+                    path.display()
+                );
+                assert!(
+                    !installed.contains(bundled_skill(name).unwrap().body.lines().next().unwrap()),
+                    "{} should not carry the skill text",
                     path.display()
                 );
             }
         }
+    }
+
+    #[test]
+    fn a_stub_keeps_the_embedded_frontmatter() {
+        for (name, content) in SKILLS {
+            let (embedded, _) = split_frontmatter(content);
+            let installed_stub = stub(name, content);
+            let (installed, _) = split_frontmatter(&installed_stub);
+            assert_eq!(installed, embedded, "{name}");
+            assert_eq!(
+                frontmatter_value(installed, "name"),
+                Some(name),
+                "{name}: frontmatter name must match the directory"
+            );
+            assert!(
+                frontmatter_value(installed, "description").is_some(),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn crlf_skill_text_is_read_like_lf() {
+        let lf = "---\nname: demo\ndescription: A demo\n---\n\n# Demo\n\nBody.\n";
+        let crlf = lf.replace('\n', "\r\n");
+        assert_eq!(stub("demo", &crlf), stub("demo", lf));
+        let (frontmatter, _) = split_frontmatter(lf);
+        assert_eq!(frontmatter_value(frontmatter, "name"), Some("demo"));
+        assert!(stub("demo", &crlf).contains("name: demo\ndescription: A demo\n"));
+    }
+
+    #[test]
+    fn bundled_skill_serves_the_body_without_frontmatter() {
+        let skill = bundled_skill("wsp-report").unwrap();
+        assert_eq!(skill.name, "wsp-report");
+        assert_eq!(
+            skill.description,
+            "Report a wsp issue on GitHub with full diagnostic context"
+        );
+        assert!(
+            skill.body.starts_with("# Report a wsp Issue"),
+            "{}",
+            skill.body
+        );
+        assert!(!skill.body.contains("user_invocable"));
+        assert!(bundled_skill("no-such-skill").is_none());
+        assert_eq!(
+            skill_names(),
+            ["wsp-manage", "wsp-report", "wsp-new-feature"]
+        );
     }
 
     #[test]
@@ -660,7 +786,10 @@ mod tests {
 
         for harness in [".claude", ".agents"] {
             let path = ws_dir.join(harness).join("skills/wsp-report/SKILL.md");
-            assert_eq!(fs::read_to_string(path).unwrap(), SKILLS[1].1);
+            assert_eq!(
+                fs::read_to_string(path).unwrap(),
+                stub(SKILLS[1].0, SKILLS[1].1)
+            );
         }
     }
 
