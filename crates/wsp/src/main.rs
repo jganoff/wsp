@@ -497,8 +497,6 @@ fn json_requested(args: &[std::ffi::OsString]) -> bool {
         .any(|arg| arg == "--json")
 }
 
-/// Kinds clap uses to ask for output rather than to report a mistake: `--help`
-/// and `--version` are answers, not errors, so they keep their text.
 /// Print a `--schema` answer and exit: it is the whole of the output.
 fn print_schema(schema: serde_json::Value) -> ! {
     let text = serde_json::to_string_pretty(&schema).expect("a schema serializes");
@@ -506,6 +504,8 @@ fn print_schema(schema: serde_json::Value) -> ! {
     process::exit(0);
 }
 
+/// Kinds clap uses to ask for output rather than to report a mistake: `--help`
+/// and `--version` are answers, not errors, so they keep their text.
 fn is_display_kind(kind: clap::error::ErrorKind) -> bool {
     use clap::error::ErrorKind;
     matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
