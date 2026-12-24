@@ -31,6 +31,8 @@ tempfile      = "3"
 unicode-width = "0.2"
 url           = "2"
 assert_cmd    = "2"
+schemars      = { version = "1", features = ["chrono04"] }
+jsonschema    = { version = "0.67", default-features = false }
 
 # The profile that 'dist' will build with
 [profile.dist]

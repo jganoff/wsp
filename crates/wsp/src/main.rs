@@ -72,7 +72,16 @@ fn main() {
                 }
             }
         }
-        Err(error) if json_requested(&args) && !is_display_kind(error.kind()) => {
+        Err(error) if is_display_kind(error.kind()) => error.exit(),
+        Err(error) => {
+            // `--schema` needs none of the command's arguments, so a missing
+            // one is no reason to refuse it.
+            if let Some(schema) = cli::schema::requested_despite_error(&args) {
+                print_schema(schema);
+            }
+            if !json_requested(&args) {
+                error.exit();
+            }
             // Parsing failed before `--json` could be read from the matches, so
             // the raw args answer instead. A usage error is an error like any
             // other: JSON on stdout, nothing on stderr, and clap's own exit
@@ -82,7 +91,6 @@ fn main() {
             render_error(anyhow::anyhow!("{message}"), true);
             process::exit(error.exit_code());
         }
-        Err(error) => error.exit(),
     };
     let json = matches.get_flag("json");
     let pager_policy = pager::Policy::from_matches(&matches, json);
@@ -119,6 +127,12 @@ fn main() {
                 process::exit(1);
             }
         }
+    }
+
+    // `--schema` describes output rather than producing it, so it answers
+    // before config, workspace detection or progress are touched.
+    if let Some(schema) = cli::schema::requested(&matches) {
+        print_schema(schema);
     }
 
     let mut progress_session = progress::Session::start(json);
@@ -485,6 +499,13 @@ fn json_requested(args: &[std::ffi::OsString]) -> bool {
 
 /// Kinds clap uses to ask for output rather than to report a mistake: `--help`
 /// and `--version` are answers, not errors, so they keep their text.
+/// Print a `--schema` answer and exit: it is the whole of the output.
+fn print_schema(schema: serde_json::Value) -> ! {
+    let text = serde_json::to_string_pretty(&schema).expect("a schema serializes");
+    println!("{text}");
+    process::exit(0);
+}
+
 fn is_display_kind(kind: clap::error::ErrorKind) -> bool {
     use clap::error::ErrorKind;
     matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)

@@ -7,6 +7,10 @@
 //! `cli/mod.rs` compares that table with the clap tree in both directions, so a
 //! new command without a row fails there; this file runs every row.
 //!
+//! Every output, success and error, must also validate against the schema the
+//! same binary prints for `wsp <command> --schema`, so the schema describes
+//! what the command really prints.
+//!
 //! Rows run in order against one sandbox: a registered repo, a few empty
 //! workspaces, and a git config that maps the test remote onto a local
 //! repository. Nothing touches the network. Later rows may rely on what earlier
@@ -149,6 +153,60 @@ impl World {
     }
 }
 
+/// `wsp <path> --schema`, made strict: an object may hold only the properties
+/// its schema declares. The published schema leaves objects open, so a
+/// consumer keeps working when a later wsp adds a field. Here a field the
+/// schema does not know about is a schema that has drifted from the output.
+fn strict_schema(world: &World, path: &str) -> Result<jsonschema::Validator, String> {
+    let mut argv: Vec<String> = path.split(' ').map(String::from).collect();
+    argv.push("--schema".into());
+    let output = world
+        .command(&world.cwd(Neutral), &argv)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    if !output.status.success() {
+        return Err(format!(
+            "`wsp {path} --schema` failed: {}",
+            describe(&output)
+        ));
+    }
+    let mut schema = one_json_value(&output)?;
+    close_objects(&mut schema);
+    jsonschema::validator_for(&schema).map_err(|e| format!("`wsp {path} --schema`: {e}"))
+}
+
+fn close_objects(schema: &mut serde_json::Value) {
+    match schema {
+        serde_json::Value::Object(object) => {
+            if object.contains_key("properties") {
+                object
+                    .entry("additionalProperties")
+                    .or_insert(serde_json::Value::Bool(false));
+            }
+            object.values_mut().for_each(close_objects);
+        }
+        serde_json::Value::Array(items) => items.iter_mut().for_each(close_objects),
+        _ => {}
+    }
+}
+
+fn check_schema(validator: &jsonschema::Validator, output: &Output) -> Result<(), String> {
+    let value = one_json_value(output)?;
+    let errors: Vec<String> = validator
+        .iter_errors(&value)
+        .map(|e| format!("{} at {}", e, e.instance_path()))
+        .collect();
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "does not match its --schema:\n  {}\n{value:#}",
+            errors.join("\n  ")
+        ))
+    }
+}
+
 fn git(dir: &Path, args: &[&str]) {
     let output = Command::new("git")
         .args(args)
@@ -233,14 +291,22 @@ fn every_command_answers_in_json() {
     let world = World::new();
     let mut failures = Vec::new();
     for row in ROWS {
+        let schema = strict_schema(&world, row.path);
+        if let Err(why) = &schema {
+            failures.push(format!("{} schema: {why}", row.path));
+        }
+        let matches_schema = |output: &Output| match &schema {
+            Ok(validator) => check_schema(validator, output),
+            Err(_) => Ok(()),
+        };
         for step in row.before {
             let step = world.run(row.ok_in, step);
-            if let Err(why) = check_success(&step) {
+            if let Err(why) = check_success(&step).and_then(|()| matches_schema(&step)) {
                 failures.push(format!("{} fixture step failed: {why}", row.path));
             }
         }
         let ok = world.run(row.ok_in, row.ok);
-        if let Err(why) = check_success(&ok) {
+        if let Err(why) = check_success(&ok).and_then(|()| matches_schema(&ok)) {
             failures.push(format!(
                 "{} success `wsp {}`: {why}",
                 row.path,
@@ -248,7 +314,7 @@ fn every_command_answers_in_json() {
             ));
         }
         let bad = world.run(row.err_in, row.err);
-        if let Err(why) = check_error(&bad) {
+        if let Err(why) = check_error(&bad).and_then(|()| matches_schema(&bad)) {
             failures.push(format!(
                 "{} error `wsp {}`: {why}",
                 row.path,

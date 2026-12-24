@@ -30,6 +30,7 @@ dirs          = { workspace = true }
 owo-colors    = { workspace = true }
 serde         = { workspace = true }
 serde_json    = { workspace = true }
+schemars      = { workspace = true }
 serde_yaml_ng = { workspace = true }
 tabwriter     = { workspace = true }
 terminal_size = { workspace = true }
@@ -49,6 +50,7 @@ portable-pty = "0.9"
 
 [dev-dependencies]
 assert_cmd = { workspace = true }
+jsonschema = { workspace = true }
 predicates = "3"
 tempfile   = { workspace = true }
 wsp-core   = { path = "../wsp-core", features = ["test-utils"] }
