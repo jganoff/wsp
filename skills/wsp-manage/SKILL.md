@@ -10,7 +10,7 @@ Use `wsp` to manage workspaces that span multiple git repositories. Each workspa
 
 **Always use `--json` when calling wsp programmatically.** JSON output goes to stdout; progress messages go to stderr.
 
-With `--json`, stdout holds exactly one JSON value. A success is an object whose shape is the command's output type below. A failure is `{"error": "<message>"}`, and that includes usage errors such as an unknown subcommand or a missing argument. Exit code 0 is success, 1 is a failure (a per-repo failure inside an otherwise normal result, such as a failed `exec` or `fetch`, also exits 1 and keeps the normal shape), and 2 is a usage error or, for `sync`, a paused rebase. stderr may carry progress and hints as text, never JSON. `wsp whatsnew`, `wsp completion`, `wsp help`, `wsp setup` and `wsp init` do not answer in JSON, and `template export --stdout` prints the raw template.
+With `--json`, stdout holds exactly one JSON value. A success is an object whose shape `wsp <command> --schema` describes. A failure is `{"error": "<message>"}`, and that includes usage errors such as an unknown subcommand or a missing argument. Exit code 0 is success, 1 is a failure (a per-repo failure inside an otherwise normal result, such as a failed `exec` or `fetch`, also exits 1 and keeps the normal shape), and 2 is a usage error or, for `sync`, a paused rebase. stderr may carry progress and hints as text, never JSON. `wsp whatsnew`, `wsp completion`, `wsp help`, `wsp setup` and `wsp init` do not answer in JSON, and `template export --stdout` prints the raw template.
 
 ## Quick Reference
 
@@ -75,7 +75,18 @@ wsp config unset <key> [--global]               # Unset a config value
 wsp doctor [--check-access] [--fix]             # Check workspace and global state for problems
 ```
 
-## JSON Output Schemas
+## JSON Output
+
+**For field types, optionality, enum values and what each field means, ask the binary:**
+
+```bash
+wsp st --schema              # JSON Schema of `wsp st --json`
+wsp template show --schema   # no arguments needed; nothing runs
+```
+
+`wsp <command> --schema` prints a JSON Schema (2020-12) generated from the types that produce the output, so it always matches the `wsp` you are running, and every field has a description. Its top level is a `oneOf`: the command's success shape, or `{"error": "..."}`. It reads no config and needs no workspace, so it works anywhere. Every command with JSON output accepts it.
+
+The examples below show one typical output per command. When an example and `--schema` disagree, `--schema` is right.
 
 ### `wsp registry ls --json`
 <!-- type: RepoListOutput -->

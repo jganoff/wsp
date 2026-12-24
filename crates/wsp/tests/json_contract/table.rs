@@ -133,6 +133,7 @@ pub const ROWS: &[Row] = &[
 
 /// Commands that do not answer with JSON, and why. Each is a known gap rather
 /// than a design: the contract is "every command", and these are the debt.
+/// They have no `--schema` either, since there is no JSON for it to describe.
 pub const EXEMPT: &[(&str, &str)] = &[
     (
         "whatsnew",

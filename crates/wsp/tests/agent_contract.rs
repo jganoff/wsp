@@ -129,6 +129,12 @@ fn contract_fields(source: &str) -> BTreeSet<String> {
             serializable = trimmed.contains("Serialize");
             continue;
         }
+        // A derive belongs to the item right after it, which may be an enum.
+        // Carrying it past the enum would mark the next struct serializable.
+        if trimmed.starts_with("pub enum ") || trimmed.starts_with("enum ") {
+            serializable = false;
+            continue;
+        }
         if let Some(rest) = trimmed
             .strip_prefix("pub struct ")
             .or_else(|| trimmed.strip_prefix("struct "))

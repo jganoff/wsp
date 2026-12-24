@@ -400,15 +400,23 @@ pub struct Paths {
     pub templates_dir: PathBuf,
 }
 
+/// Whether a piece of wsp's global state can be used.
+///
 /// Availability is descriptive; it never authorizes creating missing stores.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Availability {
+    /// It does not exist.
     Absent,
+    /// It exists but cannot be read.
     Unavailable,
+    /// It exists but does not parse.
     Malformed,
+    /// It can be read but not written.
     ReadOnly,
+    /// It can be read and written.
     Available,
+    /// Its state could not be determined.
     Unknown,
 }
 

@@ -15,7 +15,7 @@ wsp is a Cargo workspace split into two crates:
 | `src/mirror.rs` | Bare clone management |
 | `src/workspace.rs` | Workspace CRUD and clone ops |
 | `src/gc.rs` | Deferred deletion and recovery (gc pattern) |
-| `src/output.rs` | All serializable output structs (used by both library users and the binary) |
+| `src/output.rs` | All serializable output structs (used by both library users and the binary). Each derives `JsonSchema`, and every struct and field needs a doc comment: it becomes the field's description in `--schema` |
 | `src/template.rs` | Template management |
 | `src/discovery.rs` | Template discovery |
 | `src/lang/` | Language integration hooks (Go workspace, etc.) |
@@ -28,6 +28,7 @@ wsp is a Cargo workspace split into two crates:
 |--------|---------|
 | `src/main.rs` | Entry point with signal handling |
 | `src/cli/` | Clap command definitions and dispatch |
+| `src/cli/schema.rs` | `--schema`: which output types each `--json` command prints, and the JSON Schema built from them |
 | `src/output.rs` | Table formatting, ANSI rendering, `print_gc_warning` |
 
 ## Dependency Rule

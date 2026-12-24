@@ -22,6 +22,7 @@ pub mod repo;
 pub mod repo_list;
 pub mod repo_setup;
 pub mod repo_setup_commands;
+pub mod schema;
 pub mod setup;
 pub mod skill;
 pub mod status;
@@ -159,6 +160,8 @@ pub fn build_cli() -> Command {
     {
         cli = cli.subcommand(skill::generate_cmd().hide(true));
     }
+
+    let cli = schema::attach(cli);
 
     // Build categorized help from the command definitions, then set
     // a custom help_template that replaces clap's flat subcommand list.
@@ -471,6 +474,51 @@ mod tests {
              error invocation, both under --json) or an EXEMPT entry with a \
              reason; delete entries for removed commands."
         );
+    }
+
+    /// `--schema` covers exactly the commands with a `--json` row: a row
+    /// without a schema leaves agents guessing, and a schema for an exempt
+    /// command describes output it does not print.
+    #[test]
+    fn test_every_json_row_has_a_schema_and_no_exemption_does() {
+        fn find<'a>(cli: &'a Command, path: &str) -> &'a Command {
+            path.split(' ').fold(cli, |cmd, name| {
+                cmd.find_subcommand(name)
+                    .unwrap_or_else(|| panic!("no command `{path}`"))
+            })
+        }
+        let has_flag = |cmd: &Command| cmd.get_arguments().any(|a| a.get_id() == schema::FLAG);
+
+        let rows: std::collections::BTreeSet<&str> =
+            json_table::ROWS.iter().map(|row| row.path).collect();
+        let schemas: std::collections::BTreeSet<&str> =
+            schema::SCHEMAS.iter().map(|(path, _)| *path).collect();
+        assert_eq!(
+            schemas.len(),
+            schema::SCHEMAS.len(),
+            "duplicate schema paths"
+        );
+        assert_eq!(
+            rows,
+            schemas,
+            "cli/schema.rs SCHEMAS and tests/json_contract/table.rs ROWS disagree.\n  \
+             rows with no schema: {:?}\n  schemas with no row: {:?}",
+            rows.difference(&schemas).collect::<Vec<_>>(),
+            schemas.difference(&rows).collect::<Vec<_>>()
+        );
+
+        let cli = build_cli();
+        for path in &rows {
+            assert!(has_flag(find(&cli, path)), "wsp {path} has no --schema");
+            assert!(schema::for_command(path).is_some(), "wsp {path}: no schema");
+        }
+        for (path, _) in json_table::EXEMPT {
+            assert!(
+                !has_flag(find(&cli, path)),
+                "exempt wsp {path} has --schema"
+            );
+            assert!(schema::for_command(path).is_none(), "exempt wsp {path}");
+        }
     }
 
     #[test]

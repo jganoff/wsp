@@ -207,6 +207,37 @@ try {
         Bad "usage error under --json: rc=$usageRc stdout=$usageOut stderr=$(Get-Content -Raw $usageErrPath)"
     }
 
+    # `--schema` describes a command's --json output without running it: no
+    # required arguments, no readable config, and nothing written. The data dir
+    # here holds a config that does not parse, which every real command refuses.
+    $brokenData = Join-Path $sandbox "broken-data"
+    New-Item -ItemType Directory -Force -Path (Join-Path $brokenData "wsp") | Out-Null
+    Set-Content -Path (Join-Path $brokenData "wsp/config.yaml") -Value "not: [valid yaml"
+    $schemaOutPath = Join-Path $sandbox "schema.stdout"
+    $schemaErrPath = Join-Path $sandbox "schema.stderr"
+    $savedXdg = $env:XDG_DATA_HOME
+    $env:XDG_DATA_HOME = $brokenData
+    try {
+        & $Wsp template show --schema --json 1> $schemaOutPath 2> $schemaErrPath
+        $schemaRc = $LASTEXITCODE
+    } finally { $env:XDG_DATA_HOME = $savedXdg }
+    $schemaOut = Get-Content -Raw $schemaOutPath
+    $schema = $null
+    try { $schema = $schemaOut | ConvertFrom-Json } catch { }
+    $left = @(Get-ChildItem -Name (Join-Path $brokenData "wsp"))
+    if ($schemaRc -eq 0 -and (Get-Item $schemaErrPath).Length -eq 0 -and $null -ne $schema -and
+        @($schema.oneOf).Count -eq 2 -and
+        $schema.'$defs'.TemplateShowOutput.properties.repos.description -and
+        $left.Count -eq 1 -and $left[0] -eq "config.yaml") {
+        Ok "--schema answers without arguments or a readable config"
+    } else {
+        Bad "template show --schema: rc=$schemaRc stderr=$(Get-Content -Raw $schemaErrPath) left=$($left -join ',')"
+    }
+    & $Wsp whatsnew --schema 1> $null 2> $null
+    if ($LASTEXITCODE -eq 2) {
+        Ok "--schema is refused by a command with no JSON output"
+    } else { Bad "whatsnew --schema exited $LASTEXITCODE, expected a usage error" }
+
     # Exercise guidance generation, repair, and removal through the shipped binary.
     $agentws = "smoke-agent-import-$((Get-Date).ToString('HHmmss'))"
     $agentdir = Join-Path $workspaces $agentws
