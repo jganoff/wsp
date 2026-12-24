@@ -106,10 +106,25 @@ fn flag() -> Arg {
 ///
 /// Panics if a path names no command, which the CLI unit tests catch.
 pub fn attach(cli: Command) -> Command {
+    // `mut_subcommands` rather than `mut_subcommand`, which moves the edited
+    // subcommand to the end and so reorders `--help`.
     fn at(cmd: Command, path: &[&str]) -> Command {
         match path.split_first() {
             None => cmd.arg(flag()),
-            Some((name, rest)) => cmd.mut_subcommand(*name, |sub| at(sub, rest)),
+            Some((name, rest)) => {
+                assert!(
+                    cmd.find_subcommand(name).is_some(),
+                    "--schema table names `{name}`, which `{}` does not have",
+                    cmd.get_name()
+                );
+                cmd.mut_subcommands(|sub| {
+                    if sub.get_name() == *name {
+                        at(sub, rest)
+                    } else {
+                        sub
+                    }
+                })
+            }
         }
     }
     SCHEMAS.iter().fold(cli, |cli, (path, _)| {

@@ -46,6 +46,9 @@ Principles that guide wsp's design. When tenets conflict, higher-ranked tenets w
    JSON. The exceptions (`whatsnew`, `completion`, `help`, `setup`, `init`, `template export --stdout`) are
    registered with reasons in `crates/wsp/tests/json_contract/table.rs`, which
    fails when a command has neither a row nor an exemption.
+   Every command with a row also answers `--schema` with the JSON Schema of
+   that output. The schema is generated from the types that serialize it, and
+   the contract test validates every real output against it.
 
 ## Human Use
 

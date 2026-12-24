@@ -74,8 +74,8 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     }
     out.push_str("```\n\n");
 
-    // --- JSON Output Schemas ---
-    out.push_str("## JSON Output Schemas\n\n");
+    // --- JSON output: the schema is the reference, samples are examples ---
+    out.push_str(JSON_OUTPUT_INTRO);
 
     write_schema::<RepoListOutput>(&mut out, "wsp registry ls --json");
     write_schema::<WorkspaceListOutput>(&mut out, "wsp ls --json");
@@ -213,7 +213,9 @@ fn write_cmd_line(out: &mut String, prefix: &[&str], cmd: &Command) {
 
     for arg in cmd.get_arguments() {
         let id = arg.get_id().as_str();
-        if id == "json" || id == "help" || id == "version" {
+        // `--schema` is on every command with JSON output; the JSON section
+        // says so once rather than on every line.
+        if id == "json" || id == "help" || id == "version" || id == super::schema::FLAG {
             continue;
         }
         if arg.is_positional() {
@@ -301,7 +303,23 @@ Use `wsp` to manage workspaces that span multiple git repositories. Each workspa
 
 **Always use `--json` when calling wsp programmatically.** JSON output goes to stdout; progress messages go to stderr.
 
-With `--json`, stdout holds exactly one JSON value. A success is an object whose shape is the command's output type below. A failure is `{"error": "<message>"}`, and that includes usage errors such as an unknown subcommand or a missing argument. Exit code 0 is success, 1 is a failure (a per-repo failure inside an otherwise normal result, such as a failed `exec` or `fetch`, also exits 1 and keeps the normal shape), and 2 is a usage error or, for `sync`, a paused rebase. stderr may carry progress and hints as text, never JSON. `wsp whatsnew`, `wsp completion`, `wsp help`, `wsp setup` and `wsp init` do not answer in JSON, and `template export --stdout` prints the raw template.
+With `--json`, stdout holds exactly one JSON value. A success is an object whose shape `wsp <command> --schema` describes. A failure is `{"error": "<message>"}`, and that includes usage errors such as an unknown subcommand or a missing argument. Exit code 0 is success, 1 is a failure (a per-repo failure inside an otherwise normal result, such as a failed `exec` or `fetch`, also exits 1 and keeps the normal shape), and 2 is a usage error or, for `sync`, a paused rebase. stderr may carry progress and hints as text, never JSON. `wsp whatsnew`, `wsp completion`, `wsp help`, `wsp setup` and `wsp init` do not answer in JSON, and `template export --stdout` prints the raw template.
+
+"#;
+
+#[cfg(feature = "codegen")]
+const JSON_OUTPUT_INTRO: &str = r#"## JSON Output
+
+**For field types, optionality, enum values and what each field means, ask the binary:**
+
+```bash
+wsp st --schema              # JSON Schema of `wsp st --json`
+wsp template show --schema   # no arguments needed; nothing runs
+```
+
+`wsp <command> --schema` prints a JSON Schema (2020-12) generated from the types that produce the output, so it always matches the `wsp` you are running, and every field has a description. Its top level is a `oneOf`: the command's success shape, or `{"error": "..."}`. It reads no config and needs no workspace, so it works anywhere. Every command with JSON output accepts it.
+
+The examples below show one typical output per command. When an example and `--schema` disagree, `--schema` is right.
 
 "#;
 

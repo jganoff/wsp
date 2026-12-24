@@ -197,6 +197,31 @@ else
     bad "usage error under --json: rc=$usagerc stdout=$usageout stderr=$(cat "$usageerr")"
 fi
 
+# `--schema` describes a command's --json output without running it: no
+# required arguments, no readable config, and nothing written. The data dir
+# here holds a config that does not parse, which every real command refuses.
+broken="$sandbox/broken-data"
+mkdir -p "$broken/wsp"
+printf 'not: [valid yaml\n' > "$broken/wsp/config.yaml"
+schemaerr="$sandbox/schema.stderr"
+schemaout=$(XDG_DATA_HOME="$broken" "$WSP" template show --schema --json 2>"$schemaerr")
+schemarc=$?
+if [ "$schemarc" -eq 0 ] && [ ! -s "$schemaerr" ] \
+    && printf '%s' "$schemaout" | jq -e '.oneOf | length == 2' >/dev/null \
+    && printf '%s' "$schemaout" | jq -e '."$defs".TemplateShowOutput.properties.repos.description | length > 0' >/dev/null \
+    && [ "$(ls "$broken/wsp")" = "config.yaml" ]; then
+    ok "--schema answers without arguments or a readable config"
+else
+    bad "template show --schema: rc=$schemarc stderr=$(cat "$schemaerr") stdout=$(printf '%s' "$schemaout" | head -c 300)"
+fi
+"$WSP" whatsnew --schema >/dev/null 2>&1
+schemarc=$?
+if [ "$schemarc" -eq 2 ]; then
+    ok "--schema is refused by a command with no JSON output"
+else
+    bad "whatsnew --schema exited $schemarc, expected a usage error"
+fi
+
 # Exercise guidance generation, repair, and removal through the shipped binary.
 agentws="smoke-agent-import-$$"
 agentdir="$workspaces/$agentws"
