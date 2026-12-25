@@ -129,6 +129,7 @@ pub const ROWS: &[Row] = &[
     row("config set", &["config", "set", "branch-prefix", "jc", "--global"], Neutral, &["config", "set", "no-such-key", "x", "--global"], Neutral),
     row("config unset", &["config", "unset", "sync-strategy", "--global"], Neutral, &["config", "unset", "no-such-key", "--global"], Neutral),
     row("doctor", &["doctor"], Neutral, &["doctor", "--bogus"], Neutral),
+    row("skill show", &["skill", "show", "wsp-report"], Neutral, &["skill", "show", "no-such-skill"], Neutral),
 ];
 
 /// Commands that do not answer with JSON, and why. Each is a known gap rather

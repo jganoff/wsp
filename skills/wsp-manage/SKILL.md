@@ -558,6 +558,16 @@ The examples below show one typical output per command. When an example and `--s
 }
 ```
 
+### `wsp skill show <name> --json`
+<!-- type: SkillOutput -->
+```json
+{
+  "name": "wsp-report",
+  "description": "Report a wsp issue on GitHub with full diagnostic context",
+  "content": "# Report a wsp Issue\n\n..."
+}
+```
+
 ### `wsp doctor --json`
 <!-- type: DoctorOutput -->
 ```json

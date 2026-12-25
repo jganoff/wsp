@@ -54,6 +54,7 @@ const HELP_CATEGORIES: &[(&str, &[&str])] = &[
             "config",
             "doctor",
             "whatsnew",
+            "skill",
             "completion",
             "help",
         ],
@@ -153,6 +154,7 @@ pub fn build_cli() -> Command {
         .subcommand(doctor::cmd())
         .subcommand(completion::cmd())
         .subcommand(whatsnew::cmd())
+        .subcommand(skill::cmd())
         // Help with topic support
         .subcommand(help::cmd());
 
@@ -242,6 +244,7 @@ pub fn dispatch(
         Some(("setup", m)) => setup::run(m, host()?),
         Some(("init", m)) => init::run(m, host()?),
         Some(("whatsnew", m)) => whatsnew::run(m),
+        Some(("skill", m)) => skill::run(m),
 
         // --- Dev-only codegen ---
         #[cfg(feature = "codegen")]

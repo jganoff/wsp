@@ -1,15 +1,98 @@
 // ---------------------------------------------------------------------------
-// SKILL.md generation (codegen only)
+// `wsp skill show`
 // ---------------------------------------------------------------------------
 
-#[cfg(feature = "codegen")]
-use anyhow::Result;
+use anyhow::{Result, bail};
+use clap::{Arg, ArgMatches, Command};
+use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
+use schemars::JsonSchema;
+use serde::Serialize;
 
-#[cfg(feature = "codegen")]
-use clap::{ArgMatches, Command};
-
-#[cfg(feature = "codegen")]
+use wsp_core::agentmd;
 use wsp_core::output::Output;
+
+pub fn cmd() -> Command {
+    Command::new("skill")
+        .add(crate::shellnav::ShellNav::none())
+        .about("Show the instructions of a bundled wsp skill [read-only]")
+        .long_about(
+            "Show the instructions of a bundled wsp skill.\n\n\
+             The skill files in a workspace (`.claude/skills`, `.agents/skills`) only point \
+             here, so the instructions an agent follows always come from the wsp binary you \
+             are running. Reads nothing but the binary: it works without a configuration \
+             or a workspace.",
+        )
+        .subcommand_required(true)
+        .subcommand(
+            Command::new("show")
+                .about("Print a bundled skill's instructions [read-only]")
+                .arg(
+                    Arg::new("name")
+                        .required(true)
+                        .help("Skill name, for example wsp-manage")
+                        .add(ArgValueCandidates::new(complete_skills)),
+                ),
+        )
+}
+
+fn complete_skills() -> Vec<CompletionCandidate> {
+    agentmd::skill_names()
+        .into_iter()
+        .map(CompletionCandidate::new)
+        .collect()
+}
+
+/// A bundled skill's instructions, as embedded in this wsp binary.
+#[derive(Serialize, JsonSchema)]
+pub struct SkillOutput {
+    /// Skill name, which is also its directory under `.claude/skills` and `.agents/skills`.
+    pub name: String,
+    /// One-line description from the skill's frontmatter.
+    pub description: String,
+    /// The skill's instructions in Markdown, without the frontmatter.
+    pub content: String,
+}
+
+#[cfg(feature = "codegen")]
+impl SkillOutput {
+    pub fn sample() -> Self {
+        Self {
+            name: "wsp-report".into(),
+            description: "Report a wsp issue on GitHub with full diagnostic context".into(),
+            content: "# Report a wsp Issue\n\n...".into(),
+        }
+    }
+}
+
+pub fn run(matches: &ArgMatches) -> Result<Output> {
+    let Some(("show", m)) = matches.subcommand() else {
+        unreachable!("clap requires a subcommand");
+    };
+    let name = m.get_one::<String>("name").expect("name is required");
+    let Some(skill) = agentmd::bundled_skill(name) else {
+        bail!(
+            "no bundled skill named {name:?}; available: {}",
+            agentmd::skill_names().join(", ")
+        );
+    };
+
+    let _handoff = wsp_core::progress::suspend();
+    if m.get_flag("json") {
+        let out = SkillOutput {
+            name: skill.name.to_string(),
+            description: skill.description,
+            content: skill.body,
+        };
+        println!("{}", serde_json::to_string_pretty(&out)?);
+    } else {
+        print!("{}", skill.body);
+    }
+    Ok(Output::None)
+}
+
+// ---------------------------------------------------------------------------
+// SKILL.md generation (codegen only)
+// ---------------------------------------------------------------------------
 
 #[cfg(feature = "codegen")]
 pub fn generate_cmd() -> Command {
@@ -108,6 +191,7 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     );
     write_schema::<crate::cli::help::HelpTopicListOutput>(&mut out, "wsp help --json");
     write_schema::<crate::cli::help::HelpTopicOutput>(&mut out, "wsp help <topic> --json");
+    write_schema::<SkillOutput>(&mut out, "wsp skill show <name> --json");
     write_schema::<wsp_core::output::DoctorOutput>(&mut out, "wsp doctor --json");
     write_schema::<ErrorOutput>(&mut out, "Errors");
 
@@ -155,6 +239,7 @@ impl_sample!(
     wsp_core::output::SetupCommandsOutput,
     crate::cli::help::HelpTopicListOutput,
     crate::cli::help::HelpTopicOutput,
+    SkillOutput,
     wsp_core::output::DoctorOutput,
     wsp_core::output::ErrorOutput,
 );
