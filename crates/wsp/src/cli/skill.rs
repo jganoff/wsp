@@ -5,6 +5,7 @@
 use anyhow::{Result, bail};
 use clap::{Arg, ArgMatches, Command};
 use clap_complete::engine::{ArgValueCandidates, CompletionCandidate};
+use schemars::JsonSchema;
 use serde::Serialize;
 
 use wsp_core::agentmd;
@@ -41,10 +42,14 @@ fn complete_skills() -> Vec<CompletionCandidate> {
         .collect()
 }
 
-#[derive(Serialize)]
+/// A bundled skill's instructions, as embedded in this wsp binary.
+#[derive(Serialize, JsonSchema)]
 pub struct SkillOutput {
+    /// Skill name, which is also its directory under `.claude/skills` and `.agents/skills`.
     pub name: String,
+    /// One-line description from the skill's frontmatter.
     pub description: String,
+    /// The skill's instructions in Markdown, without the frontmatter.
     pub content: String,
 }
 
