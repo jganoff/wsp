@@ -740,4 +740,3 @@ the macOS and Windows scripts were not run.
   smoke journey pass; they run only in CI.
 - The full verification matrix (every axis on three operating systems) was
   not audited item by item.
-

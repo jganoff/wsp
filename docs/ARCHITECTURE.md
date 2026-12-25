@@ -57,10 +57,15 @@ The enclosing workspace is detected from the invocation directory before
 global paths are read, and the detected root wins over any configured
 `workspaces_dir`. Global state is classified as `Availability` (absent,
 unavailable, read-only, available, malformed, unknown) by `GlobalCapabilities`
-in `wsp-core/src/config.rs`, per store, without creating anything. A workspace
-with global state that is not fully available runs in `workspace_local` mode;
-otherwise it runs in `host` mode. Malformed or unsupported global
-configuration fails the invocation instead of being treated as empty.
+in `wsp-core/src/config.rs`, per store, without creating anything. The mode
+follows the registry alone: an invocation inside a workspace runs in
+`workspace_local` mode when `config.yaml` is absent or the registry (the
+config file and its data directory) is not writable, and in `host` mode
+otherwise. The other stores do not change the mode; a host invocation whose
+mirror store is unavailable still runs in `host` mode and refreshes through
+`origin`. Malformed or unsupported global configuration fails the invocation
+instead of being treated as empty, except under `wsp doctor`, which reports
+it.
 
 In `workspace_local` mode the supported commands (see
 [usage](usage.md) and `skills/wsp-manage/SKILL.md`) read and write only the
