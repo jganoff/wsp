@@ -415,9 +415,13 @@ fn http_terminal_json_output_remains_structured() -> Result<()> {
                 "JSON failure unexpectedly prompted"
             );
         }
+        // JSON may report slow work as plain diagnostics, which name the
+        // operation too. Only the handoff line, the bare label written before
+        // Git takes the terminal, is human context.
         ensure!(
-            !contains(&bytes, b"Git fetch"),
-            "human context leaked into JSON mode"
+            !has_handoff_line(&bytes),
+            "human context leaked into JSON mode: {}",
+            String::from_utf8_lossy(&bytes)
         );
     }
     Ok(())
@@ -638,6 +642,12 @@ fn native_prompt_handshake_rejects_diagnostic_substrings() {
     ] {
         assert_eq!(visible_native_prompt(bytes, b"Username for '"), expected);
     }
+}
+
+fn has_handoff_line(bytes: &[u8]) -> bool {
+    bytes
+        .split(|byte| matches!(byte, b'\r' | b'\n'))
+        .any(|line| terminal_line(line) == "remote · Git fetch".as_bytes())
 }
 
 fn contains(bytes: &[u8], pattern: &[u8]) -> bool {
