@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
-use std::io::{self, IsTerminal, Write};
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::io::{IsTerminal, Write};
+use std::path::Path;
 
 use anyhow::{Result, bail};
 use clap::{Arg, ArgAction, ArgMatches, Command};
@@ -9,11 +8,8 @@ use clap_complete::engine::ArgValueCandidates;
 
 use super::{completers, fetch};
 use crate::context::InvocationContext;
-use wsp_core::config::{self, Paths};
 use wsp_core::gc;
 use wsp_core::git::{self, SyncAction};
-use wsp_core::giturl;
-use wsp_core::mirror;
 use wsp_core::output::{
     Output, SyncAbortOutput, SyncAbortRepoResult, SyncOutput, SyncRepoResult, SyncRepoStatus,
 };
@@ -59,104 +55,6 @@ pub fn cmd() -> Command {
                 .help("Skip confirmation prompt when aborting operations")
                 .requires("abort"),
         )
-}
-
-#[allow(dead_code)] // retained while host sync shares the workspace-local implementation.
-pub fn run(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
-    let ws_dir: PathBuf = if let Some(name) = matches.get_one::<String>("workspace") {
-        workspace::dir(&paths.workspaces_dir, name)
-    } else {
-        let cwd = crate::shellcd::invocation_dir()?;
-        workspace::detect(&cwd)?
-    };
-
-    gc::check_workspace(&ws_dir, /* read_only */ false)?;
-
-    let meta = workspace::load_metadata(&ws_dir)
-        .map_err(|e| anyhow::anyhow!("reading workspace: {}", e))?;
-
-    if matches.get_flag("abort") {
-        return run_abort(&ws_dir, &meta, matches.get_flag("yes"));
-    }
-
-    let cfg = config::Config::load_from(&paths.config_path)?;
-    let strategy = matches
-        .get_one::<String>("strategy")
-        .map(|s| s.as_str())
-        .or(meta
-            .config
-            .as_ref()
-            .and_then(|c| c.sync_strategy.as_deref()))
-        .or(cfg.sync_strategy.as_deref())
-        .unwrap_or("rebase");
-
-    // Validate strategy (config file values bypass clap's value_parser)
-    match strategy {
-        "rebase" | "merge" => {}
-        other => bail!(
-            "invalid sync-strategy {:?} in config; must be 'rebase' or 'merge'",
-            other
-        ),
-    }
-
-    let dry_run = matches.get_flag("dry-run");
-
-    if !dry_run {
-        return run_live(&ws_dir, &meta, &cfg, strategy, paths);
-    }
-
-    let repo_infos = meta.repo_infos(&ws_dir);
-
-    // PHASE 0 — PRE-FLIGHT: detect mid-flight repos from prior session.
-    //
-    // Dry runs report mid-flight repos as paused. Clean repos are still previewed.
-    // This phase MUST run before the dirty-tree guard in sync_one_repo because
-    // mid-rebase repos show unmerged paths which would otherwise be misclassified
-    // as "dirty working tree".
-    let mid_flight = detect_mid_flight(&repo_infos);
-    let mid_flight_names: HashSet<_> = mid_flight.iter().map(|(n, _)| n.clone()).collect();
-
-    let mut results = Vec::new();
-    for (name, op) in &mid_flight {
-        let info = repo_infos
-            .iter()
-            .find(|i| &i.dir_name == name)
-            .expect("mid-flight repo must be present in repo_infos");
-        let op_name = match op {
-            git::InProgressOp::Rebase => "rebase",
-            git::InProgressOp::Merge => "merge",
-        };
-        results.push(SyncRepoResult {
-            identity: info.identity.clone(),
-            shortname: info.dir_name.clone(),
-            path: info.clone_dir.to_string_lossy().to_string(),
-            action: format!("paused — in-progress {}", op_name),
-            status: SyncRepoStatus::Paused,
-            detail: None,
-            error: Some("resolve conflicts and run `wsp sync` again".to_string()),
-            transport: "none".into(),
-            fallback_reason: None,
-            repo_dir: info.clone_dir.clone(),
-            target: String::new(),
-            strategy: op_name.to_string(),
-        });
-    }
-
-    // PHASE 1 — SYNC: preview non-mid-flight repos via the shared guard chain.
-    for info in repo_infos
-        .iter()
-        .filter(|i| !mid_flight_names.contains(&i.dir_name))
-    {
-        results.push(sync_one_repo(info, &meta, dry_run, strategy));
-    }
-
-    Ok(Output::Sync(SyncOutput {
-        workspace: meta.name,
-        branch: meta.branch,
-        dry_run,
-        context: None,
-        repos: results,
-    }))
 }
 
 /// Run sync for a detected mounted workspace. This path avoids global mirrors
@@ -392,62 +290,6 @@ fn require_abort_confirmation(has_operations: bool, yes: bool, stdin_is_tty: boo
     bail!("pass --yes to confirm: wsp sync --abort --yes")
 }
 
-/// Fetch, continue mid-flight repos, and sync clean repos.
-#[allow(dead_code)]
-fn run_live(
-    ws_dir: &Path,
-    meta: &workspace::Metadata,
-    cfg: &config::Config,
-    strategy: &str,
-    paths: &Paths,
-) -> Result<Output> {
-    let repo_infos = meta.repo_infos(ws_dir);
-
-    // PHASE 1 — FETCH: refresh upstream data.
-    // Upstream may have moved while the user was resolving conflicts.
-    let fetch_failures = fetch_workspace_mirrors(&repo_infos, paths, meta, cfg, ws_dir);
-
-    // PHASE 2 — RESUME mid-flight repos and SYNC clean repos.
-    //
-    // Ordering invariant: in_progress_op check runs BEFORE sync_one_repo so that
-    // the dirty-tree guard in sync_one_repo is never triggered by unmerged paths.
-    let mut results = Vec::new();
-    let apply_progress =
-        wsp_core::progress::Progress::start(format!("Applying sync in workspace {}", meta.name));
-    for (index, info) in repo_infos.iter().enumerate() {
-        apply_progress.reporter().measured_with_fraction(
-            format!(
-                "Applying sync in workspace {}: {}/{} repositories, {}",
-                meta.name,
-                index,
-                repo_infos.len(),
-                info.dir_name
-            ),
-            format!("{}: {}", meta.name, info.dir_name),
-            "Applying sync".into(),
-            format!("{}/{}", index, repo_infos.len()),
-            Some(wsp_core::progress::Fraction {
-                completed: index as u64,
-                total: repo_infos.len() as u64,
-            }),
-        );
-        results.push(sync_repo_after_fetch(
-            info,
-            meta,
-            strategy,
-            fetch_failures.get(&info.dir_name).map(String::as_str),
-        ));
-    }
-
-    Ok(Output::Sync(SyncOutput {
-        workspace: meta.name.clone(),
-        branch: meta.branch.clone(),
-        dry_run: false,
-        context: None,
-        repos: results,
-    }))
-}
-
 /// Ask Git to continue the operation it reports as in progress.
 fn sync_repo_after_fetch(
     info: &RepoInfo,
@@ -582,105 +424,6 @@ fn classify_continue_failure(dir: &Path) -> SyncRepoStatus {
         Ok(true) => SyncRepoStatus::Paused,
         Ok(false) | Err(_) => SyncRepoStatus::Failed,
     }
-}
-
-/// Fetch all workspace mirrors from upstream and propagate refs to clones.
-///
-/// Returns each repo `dir_name` whose mirror fetch failed and its error message.
-#[allow(dead_code)]
-fn fetch_workspace_mirrors(
-    repo_infos: &[RepoInfo],
-    paths: &Paths,
-    meta: &workspace::Metadata,
-    cfg: &config::Config,
-    ws_dir: &Path,
-) -> HashMap<String, String> {
-    let mirrors: Vec<(&RepoInfo, PathBuf)> = repo_infos
-        .iter()
-        .filter(|r| r.error.is_none())
-        .filter_map(|info| {
-            giturl::Parsed::from_identity(&info.identity)
-                .ok()
-                .map(|parsed| (info, mirror::dir(&paths.mirrors_dir, &parsed)))
-        })
-        .collect();
-
-    let _fetch_progress = wsp_core::progress::Progress::start(format!(
-        "Refreshing {} repositories for sync",
-        mirrors.len()
-    ));
-
-    let results: Vec<(String, Option<String>)> = if mirrors.len() > 1 && io::stderr().is_terminal()
-    {
-        let inputs: Vec<(String, PathBuf)> = mirrors
-            .iter()
-            .map(|(info, mirror_path)| (info.identity.clone(), mirror_path.clone()))
-            .collect();
-        fetch::fetch_mirrors_with_progress(&inputs, true)
-            .into_iter()
-            .map(|(identity, result)| {
-                let name = mirrors
-                    .iter()
-                    .find(|(info, _)| info.identity == identity)
-                    .map(|(info, _)| info.dir_name.clone())
-                    .unwrap_or(identity);
-                match &result {
-                    Ok(()) => wsp_core::progress::eprintln!("  ok    {}", name),
-                    Err(e) => wsp_core::progress::eprintln!("  FAIL  {} ({})", name, e),
-                }
-                (name, result.err().map(|e| e.to_string()))
-            })
-            .collect()
-    } else if mirrors.len() == 1 && io::stderr().is_terminal() {
-        let (info, mirror_path) = &mirrors[0];
-        let _git_policy = wsp_core::git_policy::repository(&info.identity);
-        let result = git::fetch_with_progress(mirror_path, true);
-        match &result {
-            Ok(()) => wsp_core::progress::eprintln!("  ok    {}", info.dir_name),
-            Err(e) => wsp_core::progress::eprintln!("  FAIL  {} ({})", info.dir_name, e),
-        }
-        vec![(info.dir_name.clone(), result.err().map(|e| e.to_string()))]
-    } else {
-        let progress = Mutex::new(());
-        std::thread::scope(|s| {
-            let handles: Vec<_> = mirrors
-                .iter()
-                .map(|(info, mirror_path)| {
-                    let progress = &progress;
-                    s.spawn(move || {
-                        let _git_policy = wsp_core::git_policy::repository(&info.identity);
-                        let result = git::fetch(mirror_path, true);
-                        let _lock = progress.lock().unwrap_or_else(|e| e.into_inner());
-                        match &result {
-                            Ok(()) => wsp_core::progress::eprintln!("  ok    {}", info.dir_name),
-                            Err(e) => {
-                                wsp_core::progress::eprintln!("  FAIL  {} ({})", info.dir_name, e)
-                            }
-                        }
-                        (info.dir_name.clone(), result.err().map(|e| e.to_string()))
-                    })
-                })
-                .collect();
-
-            handles
-                .into_iter()
-                .map(|h| {
-                    h.join()
-                        .unwrap_or_else(|_| (String::new(), Some("fetch worker panicked".into())))
-                })
-                .collect()
-        })
-    };
-
-    // Propagate mirror refs to clones (runs for all repos, including those whose
-    // mirror fetch failed — stale mirror data is still useful and propagation is
-    // a local no-op when nothing changed).
-    workspace::propagate_mirror_to_clones(&paths.mirrors_dir, ws_dir, meta, cfg, true);
-
-    results
-        .into_iter()
-        .filter_map(|(name, error)| error.map(|error| (name, error)))
-        .collect()
 }
 
 /// Detect repos with in-progress rebase or merge operations from a prior session.
@@ -1359,7 +1102,7 @@ mod tests {
         local_commit(&clone_b, "file_b.txt", "local side for b");
 
         // ----- Exercise -----
-        // Exercise the same per-repo sequence used by run_live:
+        // Exercise the same per-repo sequence used by run_live_direct:
         //   1. Clone A is mid-rebase → call resume_repo.
         //   2. Clone B has no in-progress op → call sync_one_repo (which will hit conflict).
 
