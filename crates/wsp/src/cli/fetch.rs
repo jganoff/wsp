@@ -53,16 +53,6 @@ pub(crate) fn prefetch_mirrors(mirrors: &[(String, PathBuf)]) {
     });
 }
 
-/// Fetch mirrors in parallel through the invocation observer. Results retain
-/// the input order so callers can format their own
-/// repository labels and failures.
-pub(crate) fn fetch_mirrors_with_progress(
-    mirrors: &[(String, PathBuf)],
-    prune: bool,
-) -> Vec<(String, Result<()>)> {
-    fetch_mirrors_observed(mirrors, prune, |_, _| {})
-}
-
 fn fetch_mirrors_observed(
     mirrors: &[(String, PathBuf)],
     prune: bool,
