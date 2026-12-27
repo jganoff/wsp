@@ -367,7 +367,7 @@ fn clone_label(args: &[&str]) -> String {
         .unwrap_or("");
     let identity = crate::giturl::parse(source)
         .ok()
-        .map(|url| url.identity())
+        .map(|url| crate::giturl::display_identity(&url.identity()))
         .unwrap_or_else(|| {
             Path::new(source)
                 .file_name()
@@ -2354,6 +2354,23 @@ pub fn show_file(git_dir: &Path, rev: &str, path: &str) -> Result<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn clone_label_names_a_local_repo_without_its_hash() {
+        assert_eq!(
+            super::clone_label(&["clone", "--bare", "/srv/git/demo.git", "/tmp/dest"]),
+            "Cloning demo (local)"
+        );
+        assert_eq!(
+            super::clone_label(&[
+                "clone",
+                "--bare",
+                "git@test.local:acme/api.git",
+                "/tmp/dest"
+            ]),
+            "Cloning test.local/acme/api"
+        );
+    }
+
     use super::*;
 
     #[test]

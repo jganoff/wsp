@@ -560,7 +560,8 @@ fn create_inner(opts: &CreateInnerOpts) -> Result<()> {
             crate::progress::eprintln!("  adopted existing directory {}/", dn);
         } else {
             let _clone_progress = crate::progress::Progress::start(format!(
-                "Cloning {identity} ({}/{})",
+                "Cloning {} ({}/{})",
+                crate::giturl::display_identity(identity),
                 index + 1,
                 opts.repo_refs.len()
             ));
@@ -904,7 +905,8 @@ pub fn add_repos(
             crate::progress::eprintln!("  adopted existing directory {}/", dn);
         } else {
             let _clone_progress = crate::progress::Progress::start(format!(
-                "Cloning {identity} ({}/{})",
+                "Cloning {} ({}/{})",
+                crate::giturl::display_identity(identity),
                 index + 1,
                 new_identities.len()
             ));
