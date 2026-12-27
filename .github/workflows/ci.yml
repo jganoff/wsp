@@ -254,6 +254,14 @@ jobs:
             sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           fi
       - run: cargo build --release
+      # Same freshness check as `just validate`. agent_contract.rs reads the
+      # committed SKILL.md, so it cannot catch a CLI change that was never
+      # regenerated into that file.
+      - name: SKILL.md freshness
+        run: |
+          cargo run --release -p wsp --features codegen -- generate \
+            | diff -q - skills/wsp-manage/SKILL.md \
+            || (echo "SKILL.md is stale. Run 'just skill' to regenerate." && exit 1)
       - run: cargo test
         env:
           WSP_RELEASE_TEST_REQUIRE_CLIFF: "1"
