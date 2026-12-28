@@ -977,7 +977,7 @@ fn check_gc_stale_entries(
     }
 
     let retention_days = cfg.retention_days();
-    let cutoff = chrono::Utc::now() - chrono::Duration::days(retention_days as i64);
+    let cutoff = gc::expiry_cutoff(retention_days);
 
     let entries = match gc::list(&paths.gc_dir) {
         Ok(e) => e,

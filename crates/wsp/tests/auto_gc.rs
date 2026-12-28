@@ -277,6 +277,51 @@ fn retention_zero_never_purges() {
     );
 }
 
+/// A retention window longer than any representable date keeps entries and
+/// leaves every command that reads the deadline working.
+#[test]
+fn retention_beyond_the_calendar_keeps_entries() {
+    let env = make_env();
+    seed_expired_entry(&env, "long-lived");
+    let days = u32::MAX.to_string();
+    let set = wsp(&env, &["config", "set", "gc.retention-days", &days]);
+    assert!(
+        set.status.success(),
+        "{}",
+        String::from_utf8_lossy(&set.stderr)
+    );
+
+    for cmd in [
+        &["ls"][..],
+        &["ls", "--removed"][..],
+        &["ls", "--removed", "--json"][..],
+        &["new", "trigger", "--empty"][..],
+    ] {
+        let out = wsp(&env, cmd);
+        assert!(
+            out.status.success(),
+            "`wsp {}` failed: {}",
+            cmd.join(" "),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let listing = wsp(&env, &["ls", "--removed"]);
+    let listing = String::from_utf8_lossy(&listing.stdout);
+    assert!(
+        listing.contains("long-lived") && listing.contains("never"),
+        "the entry should be listed as never expiring: {listing}"
+    );
+
+    let doctor = wsp(&env, &["doctor", "--fix", "--json"]);
+    let stdout = String::from_utf8_lossy(&doctor.stdout);
+    assert!(
+        stdout.contains("gc-stale-entries"),
+        "doctor should finish its gc check: {stdout} {}",
+        String::from_utf8_lossy(&doctor.stderr)
+    );
+    assert_eq!(gc_entry_count(&env), 1, "the entry must survive");
+}
+
 /// Guard the gate itself: if a command is added to the allowlist, it must be one
 /// that mutates workspace state. Reading the list from the source keeps this
 /// honest without duplicating it.

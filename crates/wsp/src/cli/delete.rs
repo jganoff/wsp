@@ -290,10 +290,11 @@ fn remove_one(name: &str, force: bool, yes: bool, paths: &Paths) -> Result<Mutat
     // named so neither the restore nor the listing has to be guessed.
     // Derived from the removal just performed, so this and `wsp ls --removed`
     // cannot disagree about the deadline.
-    let deadline =
-        wsp_core::gc::expires_at(&gc_entry.trashed_at, wsp_core::gc::retention_days(paths));
+    let retention_days = wsp_core::gc::retention_days(paths);
+    let deadline = wsp_core::gc::expires_at(&gc_entry.trashed_at, retention_days);
     let recovery_window = match deadline {
-        None => "recoverable indefinitely (gc disabled)".to_string(),
+        None if retention_days == 0 => "recoverable indefinitely (gc disabled)".to_string(),
+        None => "recoverable indefinitely".to_string(),
         Some(at) => format!(
             "recoverable until {}",
             at.with_timezone(&chrono::Local).format("%Y-%m-%d")

@@ -599,7 +599,8 @@ fn read_entry(dir: &Path) -> Option<GcEntry> {
 }
 
 /// When a workspace removed at `trashed_at` expires, or `None` if it never
-/// will because retention is disabled.
+/// will because retention is disabled or reaches past the last representable
+/// date.
 ///
 /// The one place the deadline is computed. Formatting it is
 /// `wsp::output::format_expiry`.
@@ -607,7 +608,17 @@ pub fn expires_at(trashed_at: &DateTime<Utc>, retention_days: u32) -> Option<Dat
     if retention_days == 0 {
         return None;
     }
-    Some(*trashed_at + chrono::Duration::days(retention_days as i64))
+    trashed_at.checked_add_signed(chrono::Duration::days(retention_days as i64))
+}
+
+/// Entries removed before this instant are past `retention_days`.
+///
+/// Saturates at the earliest representable date, so a window longer than
+/// history expires nothing.
+pub fn expiry_cutoff(retention_days: u32) -> DateTime<Utc> {
+    Utc::now()
+        .checked_sub_signed(chrono::Duration::days(retention_days as i64))
+        .unwrap_or(DateTime::<Utc>::MIN_UTC)
 }
 
 /// The retention window in effect for `paths`, in days; 0 means never expire.
@@ -690,7 +701,7 @@ pub fn purge(gc_dir: &Path, retention_days: u32) -> Result<Vec<String>> {
         return Ok(Vec::new());
     }
 
-    let cutoff = Utc::now() - chrono::Duration::days(retention_days as i64);
+    let cutoff = expiry_cutoff(retention_days);
     let mut removed = Vec::new();
     let mut expired = Vec::new();
 
