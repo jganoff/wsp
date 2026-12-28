@@ -1,0 +1,12 @@
+{"version": 2, "width": 110, "height": 24, "timestamp": 1798468215, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.035786, "o", "\r\n$ wsp config set gc.retention-days 4294967295\r\n"]
+[0.038314, "o", "gc.retention-days = 4294967295 (global)"]
+[0.038607, "o", "\r\n"]
+[0.038817, "o", "  deleted workspaces restorable with `wsp recover <name>` for 4294967295 days; `wsp ls --removed` lists them\r\n"]
+[1.042504, "o", "\r\n$ wsp rm old --yes\r\n"]
+[1.049443, "o", "Workspace \"old\" removed.\r\n  recoverable indefinitely — `wsp recover old` restores it, `wsp ls --removed` lists all\r\n"]
+[2.055244, "o", "\r\n$ wsp ls --removed\r\n"]
+[2.061892, "o", "NAME  BRANCH    REPOS  REMOVED  EXPIRES"]
+[2.062255, "o", "\r\n"]
+[2.062419, "o", "old   demo/old  0      1s ago   never"]
+[2.062602, "o", "\r\n"]
