@@ -157,7 +157,7 @@ jobs:
             echo "Add a ux-proof block to the PR description:"
             echo ''
             echo '    ```ux-proof'
-            echo '    Reproduce: wsp fetch'
+            echo '    Reproduce: wsp repo fetch'
             echo '    https://asciinema.org/a/...'
             echo '    ```'
             echo ''
