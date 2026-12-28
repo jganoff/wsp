@@ -20,13 +20,15 @@ use std::collections::BTreeSet;
 /// Every source that defines a shape an agent can receive. `help.rs` counts:
 /// `wsp help <topic> --json` serializes its own structs, whose fields are not
 /// `pub`, so scoping this to one file or to public fields would leave a blind
-/// spot rather than a registered gap.
+/// spot rather than a registered gap. `skill.rs` likewise defines the output
+/// of `wsp skill show --json`.
 const SOURCES: &[(&str, &str)] = &[
     (
         "wsp-core/output",
         include_str!("../../wsp-core/src/output.rs"),
     ),
     ("cli/help", include_str!("../src/cli/help.rs")),
+    ("cli/skill", include_str!("../src/cli/skill.rs")),
 ];
 
 /// What agents are told to read.
@@ -265,9 +267,12 @@ fn each_section_shows_its_own_types_fields() {
 
     let mut missing = Vec::new();
     for (ty, keys) in &found {
-        let Some(expected) = by_type.get(ty) else {
-            continue;
-        };
+        let expected = by_type.get(ty).unwrap_or_else(|| {
+            panic!(
+                "the contract documents {ty}, which no file in SOURCES defines; \
+                 add the file that defines it so its fields are checked"
+            )
+        });
         for field in expected.difference(keys) {
             // A type with more than one sample shows different shapes in each,
             // so a field absent here may be present in a sibling section.
