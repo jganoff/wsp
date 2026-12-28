@@ -53,6 +53,9 @@ jobs:
       - run: cargo fmt --check
       # --all-targets so test code is linted too; mirrors `just check`.
       - run: cargo clippy --workspace --all-targets -- -D warnings
+      # Codegen-only modules (`wsp generate`, SKILL.md samples) are compiled
+      # only with this feature. `just check` lints them; CI must too.
+      - run: cargo clippy --workspace --all-targets --features wsp/codegen -- -D warnings
 
   # A release PR must carry its release notes. Nothing else enforces this:
   # cargo-release writes CHANGELOG.md from commit subjects, but the prose in
