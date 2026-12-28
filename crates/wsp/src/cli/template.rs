@@ -714,25 +714,45 @@ fn dispatch_agent_md(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     }
 }
 
+/// Agent-md content is capped at 1 MiB. The read itself stops at one byte past
+/// the cap so an endless source (`/dev/zero`, a pipe that never closes) cannot
+/// hang the command or exhaust memory before the size check runs.
+const MAX_AGENT_MD_BYTES: usize = 1_048_576;
+
+fn read_agent_md_limited(reader: impl std::io::Read, source: &str) -> Result<String> {
+    let mut buf = String::new();
+    reader
+        .take(MAX_AGENT_MD_BYTES as u64 + 1)
+        .read_to_string(&mut buf)
+        .map_err(|e| anyhow::anyhow!("reading {:?}: {}", source, e))?;
+    Ok(buf)
+}
+
+fn read_agent_md_content(path: &str) -> Result<String> {
+    if path == "-" {
+        return read_agent_md_limited(std::io::stdin(), path);
+    }
+    // `metadata` follows the symlink. A character device or FIFO is not a
+    // regular file, and opening a FIFO with no writer blocks forever.
+    let meta = fs::metadata(path).map_err(|e| anyhow::anyhow!("reading {:?}: {}", path, e))?;
+    if !meta.is_file() {
+        anyhow::bail!("{:?} is not a regular file", path);
+    }
+    let file = fs::File::open(path).map_err(|e| anyhow::anyhow!("reading {:?}: {}", path, e))?;
+    read_agent_md_limited(file, path)
+}
+
 fn run_agent_md_set(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     let name = matches.get_one::<String>("name").unwrap();
     let path = matches.get_one::<String>("path").unwrap();
 
     // Read content before acquiring lock — don't hold lock during I/O
-    let content = if path == "-" {
-        let mut buf = String::new();
-        std::io::stdin().read_to_string(&mut buf)?;
-        buf
-    } else {
-        fs::read_to_string(path).map_err(|e| anyhow::anyhow!("reading {:?}: {}", path, e))?
-    };
+    let content = read_agent_md_content(path)?;
 
     if content.trim().is_empty() {
         anyhow::bail!("agent-md content is empty — use `agent-md unset` to clear");
     }
 
-    // Guard against accidentally loading huge files
-    const MAX_AGENT_MD_BYTES: usize = 1_048_576; // 1 MiB
     if content.len() > MAX_AGENT_MD_BYTES {
         anyhow::bail!(
             "agent-md content is {} bytes, exceeds 1 MiB limit",

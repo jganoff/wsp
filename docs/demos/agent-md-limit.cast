@@ -1,0 +1,9 @@
+{"version": 2, "width": 88, "height": 18, "timestamp": 1798402120, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.131302, "o", "done.\r\n"]
+[0.197644, "o", "$ wsp template agent-md set notes notes.md\r\n"]
+[0.20462, "o", "template \"notes\": agent-md set\r\n"]
+[0.206033, "o", "\r\n$ wsp template agent-md set notes /dev/zero\r\n"]
+[0.211709, "o", "Error: \"/dev/zero\" is not a regular file\r\n"]
+[0.212479, "o", "exit:1\r\n\r\n$ wsp template agent-md set notes - < /dev/zero\r\n"]
+[0.219805, "o", "Error: agent-md content is 1048577 bytes, exceeds 1 MiB limit\r\n"]
+[0.220752, "o", "exit:1\r\n"]
