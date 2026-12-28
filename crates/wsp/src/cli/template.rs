@@ -276,38 +276,7 @@ fn run_new(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     } else if let Some(file_path) = from_file {
         tmpl::load_from_file(std::path::Path::new(file_path))?
     } else {
-        // Safe to unwrap: clap ArgGroup ensures repos, --workspace, or --file is present
-        let repo_args: Vec<String> = matches
-            .get_many::<String>("repos")
-            .unwrap()
-            .cloned()
-            .collect();
-
-        let cfg = Config::load_from(&paths.config_path)
-            .map_err(|e| anyhow::anyhow!("loading config: {}", e))?;
-        let registered: Vec<String> = cfg.repos.keys().cloned().collect();
-
-        let mut repo_urls = Vec::new();
-        for rn in &repo_args {
-            let (repo_name, _) = crate::local_repo::split_repo_arg(rn, Some(paths))?;
-            let repo_name = repo_name.as_str();
-            match giturl::resolve(repo_name, &registered) {
-                Ok(id) => {
-                    let url = cfg
-                        .upstream_url(&id)
-                        .ok_or_else(|| anyhow::anyhow!("repo {:?} has no URL in registry", id))?
-                        .to_string();
-                    repo_urls.push(url);
-                }
-                Err(resolve_err) => {
-                    let url = crate::local_repo::url(repo_name, Some(paths))?;
-                    match giturl::parse(&url) {
-                        Ok(_) => repo_urls.push(url),
-                        Err(_) => return Err(resolve_err),
-                    }
-                }
-            }
-        }
+        let repo_urls = resolve_repo_urls(matches, paths)?;
 
         tmpl::Template {
             name: None,
@@ -497,8 +466,11 @@ fn dispatch_repo(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     }
 }
 
-fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
-    let name = matches.get_one::<String>("name").unwrap();
+/// Resolve the `repos` arguments into the URLs a template stores: the
+/// registered URL for a known repo, otherwise the argument as a Git URL or
+/// local path.
+fn resolve_repo_urls(matches: &ArgMatches, paths: &Paths) -> Result<Vec<String>> {
+    // Safe to unwrap: both callers' clap definitions guarantee `repos` here.
     let repo_args: Vec<String> = matches
         .get_many::<String>("repos")
         .unwrap()
@@ -509,7 +481,7 @@ fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
         .map_err(|e| anyhow::anyhow!("loading config: {}", e))?;
     let registered: Vec<String> = cfg.repos.keys().cloned().collect();
 
-    let mut resolved_urls = Vec::new();
+    let mut urls = Vec::new();
     for rn in &repo_args {
         let (repo_name, _) = crate::local_repo::split_repo_arg(rn, Some(paths))?;
         let repo_name = repo_name.as_str();
@@ -519,17 +491,24 @@ fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
                     .upstream_url(&id)
                     .ok_or_else(|| anyhow::anyhow!("repo {:?} has no URL in registry", id))?
                     .to_string();
-                resolved_urls.push(url);
+                urls.push(url);
             }
             Err(resolve_err) => {
                 let url = crate::local_repo::url(repo_name, Some(paths))?;
                 match giturl::parse(&url) {
-                    Ok(_) => resolved_urls.push(url),
+                    Ok(_) => urls.push(url),
                     Err(_) => return Err(resolve_err),
                 }
             }
         }
     }
+
+    Ok(urls)
+}
+
+fn run_repo_add(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
+    let name = matches.get_one::<String>("name").unwrap();
+    let resolved_urls = resolve_repo_urls(matches, paths)?;
 
     let template = filelock::with_template(&paths.templates_dir, name, |tmpl| {
         let skipped = tmpl::add_repos(tmpl, resolved_urls)?;
