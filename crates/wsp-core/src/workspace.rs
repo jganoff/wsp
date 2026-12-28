@@ -3129,10 +3129,11 @@ mod tests {
         BTreeMap<String, String>,
     ) {
         let tmp_data = tempfile::tempdir().unwrap();
-        let tmp_home = tempfile::tempdir().unwrap();
 
+        // Both roots live in the returned TempDir so they last as long as the
+        // caller holds it and are cleaned up together.
         let data_dir = tmp_data.path().join("wsp");
-        let workspaces_dir = tmp_home.path().join("dev").join("workspaces");
+        let workspaces_dir = tmp_data.path().join("dev").join("workspaces");
         fs::create_dir_all(&workspaces_dir).unwrap();
 
         let paths = Paths::from_dirs(&data_dir, &workspaces_dir);
@@ -3197,6 +3198,16 @@ mod tests {
         )]);
 
         (paths, tmp_data, repo_dir, identity, upstream_urls)
+    }
+
+    #[test]
+    fn setup_test_env_keeps_its_workspaces_dir_alive() {
+        let (paths, _d, _r, _identity, _upstream_urls) = setup_test_env();
+        assert!(
+            paths.workspaces_dir.is_dir(),
+            "workspaces_dir {} was removed before setup_test_env returned",
+            paths.workspaces_dir.display()
+        );
     }
 
     #[test]
