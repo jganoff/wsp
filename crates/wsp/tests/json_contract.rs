@@ -341,6 +341,8 @@ fn usage_errors_are_json_with_exit_code_two() {
         (&["ls", "--no-such-flag"], "unexpected argument"),
         (&["template", "show"], "required arguments"),
         (&["--git-progress", "bogus", "ls"], "invalid value"),
+        (&["ls", "--quiet"], "cannot be used with '--json'"),
+        (&["list", "-q"], "cannot be used with '--json'"),
     ];
     for (argv, expected) in cases {
         for json_first in [false, true] {

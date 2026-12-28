@@ -1,0 +1,10 @@
+{"version": 2, "width": 88, "height": 24, "timestamp": 1798468094, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.051858, "o", "\r\n$ wsp ls --quiet\r\n"]
+[0.056902, "o", "demo\r\n"]
+[0.058119, "o", "exit 0\r\n"]
+[1.062198, "o", "\r\n$ wsp --json ls --quiet\r\n"]
+[1.074395, "o", "{\r\n  \"error\": \"the argument '--quiet' cannot be used with '--json'\\n\\nUsage: wsp ls --quiet\\n\\nFor more information, try '--help'.\"\r\n}\r\n"]
+[1.075558, "o", "exit 2\r\n"]
+[2.080339, "o", "\r\n$ wsp ls --quiet --json\r\n"]
+[2.086091, "o", "{\r\n  \"error\": \"the argument '--quiet' cannot be used with '--json'\\n\\nUsage: wsp ls --quiet\\n\\nFor more information, try '--help'.\"\r\n}\r\n"]
+[2.098649, "o", "exit 2\r\n"]
