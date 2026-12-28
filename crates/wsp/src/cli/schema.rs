@@ -86,6 +86,7 @@ pub const SCHEMAS: &[(&str, &[Output])] = &[
     ("config set", MUTATION),
     ("config unset", MUTATION),
     ("doctor", &[of::<DoctorOutput>]),
+    ("skill show", &[of::<crate::cli::skill::SkillOutput>]),
 ];
 
 fn flag() -> Arg {

@@ -117,6 +117,21 @@ try {
     if (($global:LastRc -ne 0) -or ($syncHelp -match [regex]::Escape("--no-discover"))) {
         Bad "sync --help exposes --no-discover: $syncHelp"
     } else { Ok "sync does not offer template discovery" }
+    $skillsServe = $true
+    foreach ($skill in 'wsp-manage', 'wsp-report', 'wsp-new-feature') {
+        $skillText = Wsp skill show $skill
+        if (($global:LastRc -ne 0) -or ($skillText.Trim().Length -eq 0) -or
+            $skillText.Contains('is served by the installed')) { $skillsServe = $false }
+    }
+    $null = Wsp skill show no-such-skill
+    $unknownRc = $global:LastRc
+    $skillJson = Wsp skill show wsp-report --json
+    if ($skillsServe -and ($unknownRc -ne 0) -and ($global:LastRc -eq 0) -and
+        $skillJson.Contains('"name": "wsp-report"')) {
+        Ok "skill show serves each bundled skill and rejects an unknown name"
+    } else {
+        Bad "skill show did not serve every bundled skill, or accepted an unknown name"
+    }
 
     # The headline feature of this release: PowerShell integration must emit
     # a usable wrapper, not an empty file or an error.
@@ -251,6 +266,19 @@ try {
         [IO.File]::ReadAllText($claudePath) -ceq "@AGENTS.md`n" -and
         [IO.File]::ReadAllText($agentsPath).Contains('<!-- wsp:begin -->')) {
         Ok "new generates CLAUDE.md as a regular AGENTS.md import"
+        $skillsMatch = $true
+        foreach ($skill in 'wsp-manage', 'wsp-report', 'wsp-new-feature') {
+            $claudeSkill = Join-Path $agentdir ".claude/skills/$skill/SKILL.md"
+            $agentsSkill = Join-Path $agentdir ".agents/skills/$skill/SKILL.md"
+            if (-not ((Test-Path $agentsSkill -PathType Leaf) -and (Test-Path $claudeSkill -PathType Leaf) -and
+                ([IO.File]::ReadAllText($agentsSkill) -ceq [IO.File]::ReadAllText($claudeSkill)) -and
+                ([IO.File]::ReadAllText($agentsSkill).Contains("wsp skill show $skill")))) { $skillsMatch = $false }
+        }
+        if ($skillsMatch) {
+            Ok "new installs skills under .claude/skills and .agents/skills that point at wsp skill show"
+        } else {
+            Bad "new did not install identical skills under .claude/skills and .agents/skills that point at wsp skill show"
+        }
         $agentsBefore = [IO.File]::ReadAllText($agentsPath)
         Remove-Item $claudePath
         Push-Location $agentdir

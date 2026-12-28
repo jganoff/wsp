@@ -1,0 +1,8 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798011232, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.012092, "o", "$ ls .claude/skills .agents/skills\r\n"]
+[0.624128, "o", ".agents/skills:\r\nwsp-manage\r\nwsp-new-feature\r\nwsp-report\r\n\r\n.claude/skills:\r\nwsp-manage\r\nwsp-new-feature\r\nwsp-report\r\n"]
+[1.434898, "o", "$ diff -r .claude/skills .agents/skills\r\n"]
+[2.856295, "o", "identical\r\n$ cat .agents/skills/wsp-report/SKILL.md\r\n"]
+[3.471298, "o", "---\r\nname: wsp-report\r\ndescription: Report a wsp issue on GitHub with full diagnostic context\r\nuser_invocable: true\r\n---\r\n\r\nThis skill is served by the installed `wsp` binary, so it always matches the version you are running.\r\n\r\nRun `wsp skill show wsp-report` and follow the instructions it prints. If `wsp` is not installed, tell the user instead of guessing.\r\n"]
+[4.282625, "o", "$ wsp skill show wsp-report\r\n"]
+[4.894579, "o", "# Report a wsp Issue\r\n\r\nGather diagnostic context and file a GitHub issue for the wsp tool.\r\n\r\n## When to use\r\n\r\nUse this skill when you encounter a bug, unexpected behavior, or error while using `wsp`. This skill collects everything needed for a useful bug report.\r\n\r\n"]
