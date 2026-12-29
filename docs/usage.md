@@ -60,7 +60,7 @@ hosted URL such as `git@local:a/b.git` is refused.
 Everything else works as for a hosted repository: wsp keeps a mirror,
 `wsp new` clones from it, and the clone's `origin` is your path, so the clone
 looks like an ordinary `git clone` of that directory. `wsp sync` and
-`wsp fetch` pick up commits you add to the source, and `wsp rm` applies the
+`wsp repo fetch` pick up commits you add to the source, and `wsp rm` applies the
 usual unsaved-work checks.
 
 Things to know:

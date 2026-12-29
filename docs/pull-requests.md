@@ -26,7 +26,7 @@ For example, a progress-related pull request should show one complete
 operation, including its initial status line, progress updates, and completion:
 
 ```ux-proof
-Reproduce: XDG_DATA_HOME="$tmp" wsp fetch --all
+Reproduce: XDG_DATA_HOME="$tmp" wsp repo fetch --all
 https://github.com/user-attachments/assets/ATTACHMENT-ID
 https://raw.githubusercontent.com/jganoff/wsp/COMMIT/docs/demos/example.cast
 ```
