@@ -130,6 +130,21 @@ fn quiet_names(workspaces: Vec<WorkspaceListEntry>) -> Result<Vec<String>> {
         .collect()
 }
 
+/// The usage error for `--json ls --quiet`.
+///
+/// clap checks `conflicts_with` only among arguments given to the same
+/// command, so a global `--json` placed before `ls` gets past parsing. Asking
+/// clap again with both flags on `ls` yields the same error either way.
+pub fn quiet_json_conflict(matches: &ArgMatches) -> Option<clap::Error> {
+    let ls = matches.subcommand_matches("ls")?;
+    if !(flag(matches, "json") && flag(ls, "quiet")) {
+        return None;
+    }
+    super::build_cli()
+        .try_get_matches_from(["wsp", "ls", "--quiet", "--json"])
+        .err()
+}
+
 fn flag(matches: &ArgMatches, name: &str) -> bool {
     matches
         .try_get_one::<bool>(name)

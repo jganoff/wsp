@@ -56,7 +56,14 @@ fn main() {
 
     let mut app = cli::build_cli();
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
-    let matches = match app.try_get_matches_from_mut(&args) {
+    let parsed =
+        app.try_get_matches_from_mut(&args).and_then(
+            |matches| match cli::list::quiet_json_conflict(&matches) {
+                Some(error) => Err(error),
+                None => Ok(matches),
+            },
+        );
+    let matches = match parsed {
         Ok(matches) => matches,
         Err(error) if error.kind() == clap::error::ErrorKind::DisplayHelp => {
             let policy = pager::Policy::for_early_help(&args);
