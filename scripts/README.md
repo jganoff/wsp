@@ -104,6 +104,10 @@ installed and skips the rest. With `--expect-version`, also that
 Guidance checks create an empty workspace, require a regular `CLAUDE.md` with
 the exact `@AGENTS.md` import, repair a missing import through `doctor --fix`
 while preserving `AGENTS.md`, and remove the workspace without `--force`.
+They also turn the skills into what an older wsp left (full text under
+`.claude/skills`, a skill missing under `.agents/skills`), require `doctor` to
+name both files without rewriting them, and require `doctor --fix` to restore
+the stubs while leaving a user-added skill alone.
 Unit tests cover generated-symlink migration and preservation of user content.
 
 Then the whole removal/recovery path (`new --empty`, `rm`, `ls --removed`,

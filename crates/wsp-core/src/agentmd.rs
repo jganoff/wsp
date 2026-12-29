@@ -361,7 +361,46 @@ fn ensure_claude_import(ws_dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn install_skill(ws_dir: &Path) -> Result<()> {
+/// Why a bundled skill file in a workspace is not the stub wsp installs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkillFileProblem {
+    /// The file does not exist.
+    Missing,
+    /// The file exists but holds something other than the current stub: a
+    /// full-text copy written by an older wsp, or an edit.
+    NotStub,
+}
+
+/// Every bundled skill file under every harness directory that differs from
+/// the stub [`install_skill`] writes, as a workspace-relative path with `/`
+/// separators and the reason. Empty when every file is the current stub.
+pub fn skill_file_problems(ws_dir: &Path) -> Vec<(String, SkillFileProblem)> {
+    let mut problems = Vec::new();
+    for harness in SKILL_HARNESS_DIRS {
+        for (name, content) in SKILLS {
+            let rel = format!("{harness}/skills/{name}/SKILL.md");
+            let path = ws_dir
+                .join(harness)
+                .join("skills")
+                .join(name)
+                .join("SKILL.md");
+            match fs::read(&path) {
+                Ok(bytes) if bytes == stub(name, content).as_bytes() => {}
+                Ok(_) => problems.push((rel, SkillFileProblem::NotStub)),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    problems.push((rel, SkillFileProblem::Missing))
+                }
+                Err(_) => problems.push((rel, SkillFileProblem::NotStub)),
+            }
+        }
+    }
+    problems
+}
+
+/// Write the stub for every bundled skill into every harness directory,
+/// replacing whatever is there. Other skills in those directories are left
+/// alone.
+pub fn install_skill(ws_dir: &Path) -> Result<()> {
     for harness in SKILL_HARNESS_DIRS {
         for (name, content) in SKILLS {
             let dir = ws_dir.join(harness).join("skills").join(name);

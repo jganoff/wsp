@@ -281,6 +281,9 @@ pub fn run_context(
         // W9. AGENTS.md / CLAUDE.md validity
         check_agents_md_valid(&ws_dir, &meta, &ws_scope, fix, &mut checks, &mut fixed);
 
+        // W16. Bundled skill files are the stubs this binary installs
+        check_skill_files(&ws_dir, &ws_scope, fix, &mut checks, &mut fixed);
+
         // W5. Missing dirs map — collision disambiguation needed but missing
         check_missing_dirs_map(&ws_dir, &meta, &ws_scope, fix, &mut checks, &mut fixed);
 
@@ -1396,6 +1399,97 @@ fn check_unregistered_repos(
         fixable: false,
         details: Some(serde_json::json!({ "identities": unregistered })),
     });
+}
+
+/// W16. Every bundled skill under `.claude/skills` and `.agents/skills` is the
+/// stub this binary writes. A workspace created by an older wsp holds full-text
+/// copies, or none under `.agents`, until guidance is regenerated.
+fn check_skill_files(
+    ws_dir: &std::path::Path,
+    ws_scope: &str,
+    fix: bool,
+    checks: &mut Vec<DoctorCheck>,
+    fixed: &mut usize,
+) {
+    let _progress = wsp_core::progress::Progress::start("Checking workspace skills");
+    let found = agentmd::skill_file_problems(ws_dir);
+    if found.is_empty() {
+        checks.push(DoctorCheck {
+            scope: ws_scope.into(),
+            check: "skill-files".into(),
+            status: CheckStatus::Ok,
+            message: "skill files point at wsp skill show".into(),
+            fixable: false,
+            details: None,
+        });
+        wsp_core::progress::eprintln!("  ✓ skill files point at wsp skill show");
+        return;
+    }
+
+    let paths_with = |want: agentmd::SkillFileProblem| -> Vec<&str> {
+        found
+            .iter()
+            .filter(|(_, p)| *p == want)
+            .map(|(path, _)| path.as_str())
+            .collect()
+    };
+    let missing = paths_with(agentmd::SkillFileProblem::Missing);
+    let not_stub = paths_with(agentmd::SkillFileProblem::NotStub);
+    let details = serde_json::json!({ "missing": missing, "not_stub": not_stub });
+    let problems: Vec<String> = missing
+        .iter()
+        .map(|path| format!("{path} missing"))
+        .chain(
+            not_stub
+                .iter()
+                .map(|path| format!("{path} is not a stub (full text or edited)")),
+        )
+        .collect();
+
+    if fix {
+        match agentmd::install_skill(ws_dir) {
+            Ok(()) => {
+                let message = format!(
+                    "rewrote {} skill file{} as stubs",
+                    found.len(),
+                    if found.len() == 1 { "" } else { "s" }
+                );
+                wsp_core::progress::eprintln!("  ✓ {message}");
+                checks.push(DoctorCheck {
+                    scope: ws_scope.into(),
+                    check: "skill-files".into(),
+                    status: CheckStatus::Ok,
+                    message,
+                    fixable: true,
+                    details: Some(details),
+                });
+                *fixed += 1;
+            }
+            Err(e) => {
+                wsp_core::progress::eprintln!("  ⚠ skill files need rewriting, fix failed: {e:#}");
+                checks.push(DoctorCheck {
+                    scope: ws_scope.into(),
+                    check: "skill-files".into(),
+                    status: CheckStatus::Warn,
+                    message: format!("skill files need rewriting, fix failed: {e:#}"),
+                    fixable: true,
+                    details: Some(details),
+                });
+            }
+        }
+    } else {
+        for p in &problems {
+            wsp_core::progress::eprintln!("  ⚠ {p}");
+        }
+        checks.push(DoctorCheck {
+            scope: ws_scope.into(),
+            check: "skill-files".into(),
+            status: CheckStatus::Warn,
+            message: problems.join("; "),
+            fixable: true,
+            details: Some(details),
+        });
+    }
 }
 
 /// W9. AGENTS.md / CLAUDE.md validity.
@@ -3507,6 +3601,149 @@ mod tests {
         assert_eq!(reloaded.dirs.len(), 1);
         assert!(reloaded.dirs.contains_key("github.com/acme/repo"));
         assert!(!reloaded.dirs.contains_key("github.com/acme/removed"));
+    }
+
+    // -----------------------------------------------------------------------
+    // W16. skill-files (detect + fix)
+    // -----------------------------------------------------------------------
+
+    /// A workspace as an older wsp left it: full skill text under `.claude`,
+    /// nothing under `.agents`, and a skill the user added themselves.
+    fn old_style_skills(ws_dir: &std::path::Path) -> String {
+        for name in agentmd::skill_names() {
+            let skill = agentmd::bundled_skill(name).unwrap();
+            let dir = ws_dir.join(".claude/skills").join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(
+                dir.join("SKILL.md"),
+                format!("---\nname: {name}\n---\n\n{}", skill.body),
+            )
+            .unwrap();
+        }
+        let user_skill = ws_dir.join(".agents/skills/my-skill");
+        fs::create_dir_all(&user_skill).unwrap();
+        fs::write(user_skill.join("SKILL.md"), "mine\n").unwrap();
+        fs::read_to_string(ws_dir.join(".claude/skills/wsp-manage/SKILL.md")).unwrap()
+    }
+
+    fn run_skill_check(ws_dir: &std::path::Path, fix: bool) -> (Vec<DoctorCheck>, usize) {
+        let mut checks = Vec::new();
+        let mut fixed = 0;
+        check_skill_files(ws_dir, "workspace/test", fix, &mut checks, &mut fixed);
+        (checks, fixed)
+    }
+
+    #[test]
+    fn skill_files_installed_by_wsp_are_ok() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        agentmd::update(&ws_dir, &meta).unwrap();
+
+        let (checks, fixed) = run_skill_check(&ws_dir, false);
+
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].check, "skill-files");
+        assert_eq!(checks[0].status, CheckStatus::Ok, "{}", checks[0].message);
+        assert_eq!(fixed, 0);
+    }
+
+    #[test]
+    fn skill_files_report_full_text_and_missing_files_without_touching_them() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        let full_text = old_style_skills(&ws_dir);
+
+        let (checks, fixed) = run_skill_check(&ws_dir, false);
+
+        assert_eq!(checks.len(), 1);
+        assert_eq!(checks[0].status, CheckStatus::Warn);
+        assert!(checks[0].fixable);
+        assert_eq!(fixed, 0);
+        let names = agentmd::skill_names();
+        let expect = |harness: &str| -> Vec<String> {
+            names
+                .iter()
+                .map(|n| format!("{harness}/skills/{n}/SKILL.md"))
+                .collect()
+        };
+        assert_eq!(
+            checks[0].details,
+            Some(serde_json::json!({
+                "missing": expect(".agents"),
+                "not_stub": expect(".claude"),
+            }))
+        );
+        assert_eq!(
+            fs::read_to_string(ws_dir.join(".claude/skills/wsp-manage/SKILL.md")).unwrap(),
+            full_text,
+            "doctor without --fix must not rewrite skill files"
+        );
+        assert!(!ws_dir.join(".agents/skills/wsp-manage").exists());
+    }
+
+    #[test]
+    fn skill_files_flag_an_edited_stub() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        agentmd::update(&ws_dir, &meta).unwrap();
+        let path = ws_dir.join(".agents/skills/wsp-report/SKILL.md");
+        let mut text = fs::read_to_string(&path).unwrap();
+        text.push_str("extra\n");
+        fs::write(&path, text).unwrap();
+
+        let (checks, _) = run_skill_check(&ws_dir, false);
+
+        assert_eq!(checks[0].status, CheckStatus::Warn);
+        assert_eq!(
+            checks[0].details,
+            Some(serde_json::json!({
+                "missing": [],
+                "not_stub": [".agents/skills/wsp-report/SKILL.md"],
+            }))
+        );
+    }
+
+    #[test]
+    fn skill_files_fix_rewrites_stubs_and_leaves_user_skills_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        old_style_skills(&ws_dir);
+        fs::write(ws_dir.join("AGENTS.md"), "untouched\n").unwrap();
+
+        let (checks, fixed) = run_skill_check(&ws_dir, true);
+
+        assert_eq!(checks[0].status, CheckStatus::Ok, "{}", checks[0].message);
+        assert_eq!(fixed, 1);
+        assert!(agentmd::skill_file_problems(&ws_dir).is_empty());
+        for harness in [".claude", ".agents"] {
+            let text = fs::read_to_string(ws_dir.join(harness).join("skills/wsp-manage/SKILL.md"))
+                .unwrap();
+            assert!(
+                text.contains("wsp skill show wsp-manage"),
+                "{harness}: {text}"
+            );
+        }
+        assert_eq!(
+            fs::read_to_string(ws_dir.join(".agents/skills/my-skill/SKILL.md")).unwrap(),
+            "mine\n"
+        );
+        assert_eq!(
+            fs::read_to_string(ws_dir.join("AGENTS.md")).unwrap(),
+            "untouched\n",
+            "the skill fix rewrites skills only"
+        );
+
+        let (again, fixed_again) = run_skill_check(&ws_dir, false);
+        assert_eq!(again[0].status, CheckStatus::Ok);
+        assert_eq!(fixed_again, 0);
     }
 
     // -----------------------------------------------------------------------
