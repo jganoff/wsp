@@ -730,10 +730,6 @@ pub fn auto_register(tmpl: &Template, cfg: &mut config::Config, paths: &Paths) -
 // Template mutation helpers
 // ---------------------------------------------------------------------------
 
-/// Valid key prefixes for template config. Global-only keys like `branch-prefix`,
-/// `workspaces-dir`, `gc.retention-days`, and `agent-md` are not valid here.
-const VALID_TEMPLATE_CONFIG_PREFIXES: &[&str] = &["lang.", "sync-strategy", "git."];
-
 ///// Normalize a config key: convert underscores to hyphens and map old prefixes to new.
 pub fn normalize_key(key: &str) -> String {
     let key = key.replace('_', "-");
@@ -756,12 +752,24 @@ pub fn normalize_key(key: &str) -> String {
 }
 
 /// Validate that a config key is valid for template config.
+///
+/// `sync-strategy` is an exact key. `lang.` and `git.` are prefixes and must
+/// name a non-empty suffix: a lookalike such as `sync-strategyX` or a bare
+/// `lang` is not a setting the setters can apply.
 pub fn validate_template_config_key(key: &str) -> Result<()> {
     let normalized = normalize_key(key);
-    for prefix in VALID_TEMPLATE_CONFIG_PREFIXES {
-        if normalized == *prefix.trim_end_matches('.') || normalized.starts_with(prefix) {
-            return Ok(());
-        }
+    if normalized == "sync-strategy" {
+        return Ok(());
+    }
+    if let Some(name) = normalized.strip_prefix("lang.")
+        && !name.is_empty()
+    {
+        return Ok(());
+    }
+    if let Some(git_key) = normalized.strip_prefix("git.")
+        && !git_key.is_empty()
+    {
+        return Ok(());
     }
     bail!(
         "invalid template config key {:?}; valid key patterns: lang.<name>, sync-strategy, git.<key>",
@@ -866,6 +874,11 @@ pub fn set_config(template: &mut Template, key: &str, value: &str) -> Result<()>
             .git_config
             .get_or_insert_with(std::collections::BTreeMap::new);
         gc.insert(git_key.to_string(), value.to_string());
+    } else {
+        bail!(
+            "invalid template config key {:?}; valid key patterns: lang.<name>, sync-strategy, git.<key>",
+            key
+        );
     }
 
     Ok(())
@@ -896,7 +909,10 @@ pub fn get_config(template: &Template, key: &str) -> Result<Option<String>> {
             .and_then(|m| m.get(git_key))
             .cloned())
     } else {
-        Ok(None)
+        bail!(
+            "invalid template config key {:?}; valid key patterns: lang.<name>, sync-strategy, git.<key>",
+            key
+        );
     }
 }
 
@@ -926,6 +942,14 @@ pub fn unset_config(template: &mut Template, key: &str) -> Result<()> {
         if m.is_empty() {
             config.git_config = None;
         }
+    } else if normalized != "sync-strategy"
+        && !normalized.starts_with("lang.")
+        && !normalized.starts_with("git.")
+    {
+        bail!(
+            "invalid template config key {:?}; valid key patterns: lang.<name>, sync-strategy, git.<key>",
+            key
+        );
     }
 
     // Clean up empty config
@@ -1834,6 +1858,22 @@ created: 2026-03-07T10:00:00Z
     }
 
     #[test]
+    fn set_config_rejects_keys_it_cannot_apply() {
+        let mut tmpl = sample_template();
+        for key in ["sync-strategyX", "lang", "lang."] {
+            let err = set_config(&mut tmpl, key, "rebase").unwrap_err();
+            assert!(
+                err.to_string().contains("invalid template config key"),
+                "{key}: {err}"
+            );
+            assert!(
+                tmpl.config.is_none(),
+                "{key} must not create a config section"
+            );
+        }
+    }
+
+    #[test]
     fn set_config_git_config_blocks_dangerous_keys() {
         let dangerous = [
             "git.core.sshCommand",
@@ -2087,6 +2127,31 @@ created: 2026-03-07T10:00:00Z
             Case {
                 name: "random key",
                 key: "foo-bar",
+                want_err: true,
+            },
+            Case {
+                name: "sync-strategy lookalike",
+                key: "sync-strategyX",
+                want_err: true,
+            },
+            Case {
+                name: "bare lang",
+                key: "lang",
+                want_err: true,
+            },
+            Case {
+                name: "empty lang suffix",
+                key: "lang.",
+                want_err: true,
+            },
+            Case {
+                name: "bare git",
+                key: "git",
+                want_err: true,
+            },
+            Case {
+                name: "empty git suffix",
+                key: "git.",
                 want_err: true,
             },
         ];

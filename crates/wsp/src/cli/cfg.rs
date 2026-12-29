@@ -202,6 +202,8 @@ fn run_set_workspace(matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Resu
             wsp_core::config::validate_git_config_key(git_key)?;
             let gc = config.git_config.get_or_insert_with(BTreeMap::new);
             gc.insert(git_key.to_string(), value.to_string());
+        } else {
+            bail!("unknown config key: {}", key);
         }
         Ok(())
     })?;
@@ -300,6 +302,11 @@ fn run_unset_workspace(matches: &ArgMatches, ws_dir: &Path, paths: &Paths) -> Re
             if m.is_empty() {
                 config.git_config = None;
             }
+        } else if normalized != "sync-strategy"
+            && !normalized.starts_with("lang.")
+            && !normalized.starts_with("git.")
+        {
+            bail!("unknown config key: {}", key);
         }
 
         // Clean up empty config

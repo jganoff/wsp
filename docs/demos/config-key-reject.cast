@@ -1,0 +1,5 @@
+{"version": 2, "width": 100, "height": 16, "timestamp": 1798553400, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.010000, "o", "$ wsp template config set app sync-strategy merge\r\n"]
+[0.180000, "o", "template \"app\": sync-strategy = merge\r\n"]
+[1.200000, "o", "\r\n$ wsp template config set app sync-strategyX rebase\r\n"]
+[1.360000, "o", "Error: invalid template config key \"sync-strategyX\"; valid key patterns: lang.<name>, sync-strategy, git.<key>\r\n"]
