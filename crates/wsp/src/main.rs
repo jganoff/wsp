@@ -375,7 +375,7 @@ fn is_executable_file(path: &std::path::Path) -> bool {
 /// Skipped when:
 /// - `--json` is set (caller already guards this)
 /// - running `wsp whatsnew` itself (no circular prompt)
-/// - `advice.whatsnew = false` in config
+/// - `hints = false` or `advice.whatsnew = false` in config
 fn maybe_print_upgrade_notice(
     paths: &wsp_core::config::Paths,
     cfg: &wsp_core::config::Config,
@@ -384,13 +384,7 @@ fn maybe_print_upgrade_notice(
     if command == "whatsnew" {
         return;
     }
-    if !cfg
-        .advice
-        .as_ref()
-        .and_then(|m| m.get("whatsnew"))
-        .copied()
-        .unwrap_or(true)
-    {
+    if !hints::hint_enabled(cfg, "whatsnew") {
         return;
     }
     let current = env!("CARGO_PKG_VERSION");

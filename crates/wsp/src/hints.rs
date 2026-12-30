@@ -28,10 +28,6 @@ pub const KNOWN_ADVICE_KEYS: &[&str] = &[
 /// `command` is the effective subcommand path: `"new"`, `"repo/add"`, etc.
 /// Returns hint strings to print to stderr. Empty when all hints are suppressed.
 pub fn evaluate(command: &str, cfg: &Config, paths: &Paths) -> Vec<String> {
-    if !cfg.hints.unwrap_or(true) {
-        return vec![];
-    }
-
     let cooldown_days = cfg
         .hints_cooldown_days
         .unwrap_or(DEFAULT_HINT_COOLDOWN_DAYS);
@@ -130,12 +126,16 @@ fn cross_device_hint(
     }
 }
 
-fn hint_enabled(cfg: &Config, key: &str) -> bool {
-    cfg.advice
-        .as_ref()
-        .and_then(|m| m.get(key))
-        .copied()
-        .unwrap_or(true)
+/// Whether config lets the hint `key` print: both the master `hints` switch and
+/// `advice.<key>` default to on, and either one turns it off.
+pub fn hint_enabled(cfg: &Config, key: &str) -> bool {
+    cfg.hints.unwrap_or(true)
+        && cfg
+            .advice
+            .as_ref()
+            .and_then(|m| m.get(key))
+            .copied()
+            .unwrap_or(true)
 }
 
 /// Returns true if the hint has not been shown within the cooldown window.
