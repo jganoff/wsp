@@ -848,6 +848,18 @@ pub fn remove_repos(template: &mut Template, urls_or_identities: Vec<String>) ->
 pub fn set_config(template: &mut Template, key: &str, value: &str) -> Result<()> {
     let normalized = normalize_key(key);
     validate_template_config_key(key)?;
+    // Only setting needs a known name. A template written by a newer wsp may
+    // name an integration this one lacks, and must stay readable and unsettable.
+    if let Some(lang) = normalized.strip_prefix("lang.") {
+        let known = crate::lang::integration_names();
+        if !known.iter().any(|name| name == lang) {
+            bail!(
+                "unknown language integration {:?}; known: {}",
+                lang,
+                known.join(", ")
+            );
+        }
+    }
 
     let config = template.config.get_or_insert_with(TemplateConfig::default);
 
@@ -1827,6 +1839,33 @@ created: 2026-03-07T10:00:00Z
         let mut tmpl = sample_template();
         let err = set_config(&mut tmpl, "lang.go", "yes").unwrap_err();
         assert!(err.to_string().contains("true or false"));
+    }
+
+    #[test]
+    fn set_config_rejects_an_unknown_language() {
+        // Integration names are lowercase, so `Go` would never match either.
+        for key in ["lang.nope", "lang.Go"] {
+            let mut tmpl = sample_template();
+            let err = set_config(&mut tmpl, key, "true").unwrap_err().to_string();
+            assert!(err.contains("unknown language integration"), "{key}: {err}");
+            assert!(err.contains("known: go"), "{key}: {err}");
+            assert!(tmpl.config.is_none(), "{key} must not be stored");
+        }
+    }
+
+    #[test]
+    fn an_unknown_language_already_stored_can_be_read_and_unset() {
+        let mut tmpl = sample_template();
+        tmpl.config = Some(TemplateConfig {
+            language_integrations: Some(std::collections::BTreeMap::from([("nope".into(), true)])),
+            ..Default::default()
+        });
+        assert_eq!(
+            get_config(&tmpl, "lang.nope").unwrap().as_deref(),
+            Some("true")
+        );
+        unset_config(&mut tmpl, "lang.nope").unwrap();
+        assert!(tmpl.config.is_none());
     }
 
     #[test]
