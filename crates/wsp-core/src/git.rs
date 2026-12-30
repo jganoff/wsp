@@ -56,6 +56,23 @@ pub fn run(dir: Option<&Path>, args: &[&str]) -> Result<String> {
     run_with_env(dir, args, &[])
 }
 
+/// Execute a git command whose stdout is handed on to the user, such as a diff.
+///
+/// Only the final newline is dropped. Leading and trailing whitespace is
+/// content here: a patch whose last context line is blank does not apply once
+/// that line is trimmed away.
+///
+/// # Security
+///
+/// See [`run`]: the same trust constraints apply.
+pub fn run_passthrough(dir: Option<&Path>, args: &[&str]) -> Result<String> {
+    let mut stdout = run_command(dir, args, &[], false)?;
+    if stdout.ends_with('\n') {
+        stdout.pop();
+    }
+    Ok(stdout)
+}
+
 /// Execute a git command with additional environment variables.
 ///
 /// # Security
@@ -68,7 +85,7 @@ pub(crate) fn run_with_env(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> Result<String> {
-    run_command(dir, args, env, false)
+    Ok(run_command(dir, args, env, false)?.trim().to_string())
 }
 
 /// Run a Git command against a caller-owned repository after discarding
@@ -78,9 +95,10 @@ pub(crate) fn run_with_env(
 /// clone ownership validation. Ordinary Git operations retain the user's
 /// configured Git environment, including `GIT_CONFIG_GLOBAL`.
 pub fn run_sanitized(dir: Option<&Path>, args: &[&str]) -> Result<String> {
-    run_command(dir, args, &[], true)
+    Ok(run_command(dir, args, &[], true)?.trim().to_string())
 }
 
+/// Execute a git command and return its stdout as git wrote it.
 fn run_command(
     dir: Option<&Path>,
     args: &[&str],
@@ -125,7 +143,7 @@ fn run_command(
         }
     }
 
-    Ok(String::from_utf8_lossy(&output.stdout).trim().to_string())
+    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
 }
 
 /// Variables that make Git ignore the working directory and operate on a

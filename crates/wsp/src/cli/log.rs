@@ -92,7 +92,7 @@ pub fn run_context(
             }
             args.extend(&extra_args);
 
-            match git::run(Some(&repo_dir), &args) {
+            match git::run_passthrough(Some(&repo_dir), &args) {
                 Ok(output) => {
                     repos.push(RepoLogEntry {
                         identity: identity.clone(),
