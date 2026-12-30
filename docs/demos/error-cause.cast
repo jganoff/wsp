@@ -1,0 +1,9 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641074, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.048367, "o", "# config.yaml written by a newer wsp\r\n\r\n$ wsp ls\r\n"]
+[0.100548, "o", "warning: config.yaml has version 99, but this wsp only supports version 0. Some fields may be ignored.\r\n"]
+[0.118684, "o", "Error: invalid global configuration: global configuration version 99 is unsupported; upgrade wsp before using this configuration\r\n"]
+[1.149998, "o", "\r\n$ wsp ls --json\r\n"]
+[1.188344, "o", "warning: config.yaml has version 99, but this wsp only supports version 0. Some fields may be ignored.\r\n"]
+[1.189122, "o", "{\r\n  \"error\": \"invalid global configuration: global configuration version 99 is unsupported; upgrade wsp before using this configuration\"\r\n}\r\n"]
+[2.191892, "o", "\r\n# config.yaml with a YAML mistake\r\n"]
+[2.195099, "o", "\r\n$ wsp ls\r\nError: invalid global configuration: repos: invalid type: sequence, expected a map at line 1 column 8\r\n"]
