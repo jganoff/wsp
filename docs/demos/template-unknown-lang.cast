@@ -1,0 +1,6 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641066, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.394387, "o", "\r\n$ wsp template config set web lang.nope true\r\n"]
+[0.396092, "o", "Error: unknown language integration \"nope\"; known: go\r\n"]
+[1.398794, "o", "\r\n$ wsp template config set web lang.go true\r\n"]
+[1.412017, "o", "template \"web\": lang.go = true"]
+[1.412181, "o", "\r\n"]
