@@ -2853,13 +2853,16 @@ pub fn rename(paths: &Paths, old_name: &str, new_name: &str) -> Result<Vec<Renam
     // Rename directory
     fs::rename(&old_dir, &new_dir)?;
 
+    let cfg = crate::config::Config::load_from(&paths.config_path).unwrap_or_default();
+
     // Regenerate AGENTS.md with updated metadata
-    if let Err(e) = crate::agentmd::update(&new_dir, &meta) {
+    if cfg.agent_md.unwrap_or(true)
+        && let Err(e) = crate::agentmd::update(&new_dir, &meta)
+    {
         crate::progress::eprintln!("  warning: failed to update AGENTS.md: {}", e);
     }
 
     // Re-run language integrations (go.work, etc.)
-    let cfg = crate::config::Config::load_from(&paths.config_path).unwrap_or_default();
     crate::lang::run_integrations(&new_dir, &meta, &cfg);
 
     Ok(results)
@@ -8492,6 +8495,43 @@ mod tests {
         let clone_dir = dir(&paths.workspaces_dir, "new-name").join("test-repo");
         let branch = git::branch_current(&clone_dir).unwrap();
         assert_eq!(branch, "new-name");
+    }
+
+    #[test]
+    fn test_rename_generates_guidance_only_when_agent_md_is_on() {
+        for (agent_md, generated) in [(None, true), (Some(true), true), (Some(false), false)] {
+            let (paths, _d, _r, identity, upstream_urls) = setup_test_env();
+            crate::config::Config {
+                agent_md,
+                ..Default::default()
+            }
+            .save_to(&paths.config_path)
+            .unwrap();
+            let refs = BTreeMap::from([(identity, String::new())]);
+            create(
+                &paths,
+                "old-name",
+                &refs,
+                None,
+                None,
+                &upstream_urls,
+                None,
+                None,
+            )
+            .unwrap();
+
+            rename(&paths, "old-name", "new-name").unwrap();
+
+            let ws_dir = dir(&paths.workspaces_dir, "new-name");
+            assert_eq!(load_metadata(&ws_dir).unwrap().name, "new-name");
+            for file in ["AGENTS.md", "CLAUDE.md", ".claude", ".agents"] {
+                assert_eq!(
+                    ws_dir.join(file).exists(),
+                    generated,
+                    "agent-md = {agent_md:?}: {file}"
+                );
+            }
+        }
     }
 
     #[test]
