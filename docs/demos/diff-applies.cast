@@ -1,0 +1,7 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641054, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[1.246309, "o", "$ wsp diff --json | jq -r \".repos[0].diff\" > change.patch\r\n"]
+[2.343832, "o", "\r\n$ cat -A /tmp/tmp.vYaZuEIM5X/change.patch\r\ndiff --git a/notes b/notes$\r\nindex 7571267..460bbd2 100644$\r\n--- a/notes$\r\n+++ b/notes$\r\n@@ -1,5 +1,5 @@$\r\n one$\r\n-two$\r\n+TWO$\r\n $\r\n $\r\n $\r\n"]
+[3.342629, "o", "\r\n$ git checkout -q notes\r\n"]
+[4.346837, "o", "\r\n$ git apply /tmp/tmp.vYaZuEIM5X/change.patch\r\n"]
+[5.350794, "o", "\r\n$ git status --short\r\n"]
+[5.353161, "o", " \u001b[31mM\u001b[m notes\r\n"]
