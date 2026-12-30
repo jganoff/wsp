@@ -32,10 +32,17 @@ wsp template show <name>                        # Show template contents [read-o
 wsp template rm <name>                          # Remove a template (alias: remove)
 wsp template rename <old> <new> [--force]       # Rename a template
 wsp template export <name> [--stdout]           # Export a template to a file or stdout [read-only]
-wsp template repo                               # Add or remove repos in a template
-wsp template config                             # Manage template config overrides
-wsp template agent-md                           # Manage template AGENTS.md content
-wsp template setup-commands                     # Manage per-repo setup commands in a template
+wsp template repo add <name> <repos>...         # Add repos to a template
+wsp template repo rm <name> <repos>...          # Remove repos from a template (alias: remove)
+wsp template config set <name> <key> <value>    # Set a template config override
+wsp template config get <name> <key>            # Get a template config value [read-only]
+wsp template config unset <name> <key>          # Unset a template config override
+wsp template agent-md set <name> <path>         # Set AGENTS.md content from a file (use - for stdin)
+wsp template agent-md unset <name>              # Clear AGENTS.md content from a template
+wsp template setup-commands ls <name> <repo>    # List setup commands for a repo in a template [read-only] (alias: list)
+wsp template setup-commands add <name> <repo> -- <cmd>... # Add a setup command for a repo in a template
+wsp template setup-commands rm <name> <repo> -- <cmd>... # Remove a setup command for a repo in a template (alias: remove)
+wsp template setup-commands clear <name> <repo> # Clear all setup commands for a repo in a template
 ```
 
 ### Workspaces
@@ -44,20 +51,24 @@ wsp template setup-commands                     # Manage per-repo setup commands
 wsp new [<workspace>] [-b <branch>] [<repos>]... [-t <template>] [-w <from-workspace>] [-f <file>] [--empty] [--no-fetch] [-d <description>] [--no-discover] # Create a new workspace (alias: create)
 wsp ls [--removed] [-s] [-q] [-t] [-U] [-r]     # List workspaces [read-only] (alias: list)
 wsp st [<workspace>] [-v]                       # Git status across workspace repos [read-only] (alias: status)
-wsp diff [<workspace>] [<args>]...              # Show git diff across workspace repos [read-only]
-wsp log [<workspace>] [--oneline] [<args>]...   # Show commits ahead of upstream per workspace repo [read-only]
+wsp diff [<workspace>] [-- <args>...]           # Show git diff across workspace repos [read-only]
+wsp log [<workspace>] [--oneline] [-- <args>...] # Show commits ahead of upstream per workspace repo [read-only]
 wsp sync [<workspace>] [--strategy <strategy>] [--dry-run] [--abort] [-y] # Fetch and rebase/merge all workspace repos
-wsp exec [<workspace>] <command>...             # Run a command in each repo of a workspace
+wsp exec [<workspace>] -- <command>...          # Run a command in each repo of a workspace
 wsp cd <workspace>                              # Change directory into a workspace
 wsp rm [<workspace>]... [-f] [-y]               # Remove one or more workspaces (alias: remove)
 wsp recover <workspace>                         # Restore a recently removed workspace
 wsp rename [old] <new>                          # Rename a workspace, its directory, and git branches
+wsp describe [<workspace>] [-- <text>...]       # Set or update a workspace description
 wsp repo add [<repos>]... [-t <template>] [--no-discover] [--no-fetch] # Add repos to current workspace
 wsp repo rm <repos>... [-f]                     # Remove repo(s) from the current workspace (alias: remove)
 wsp repo fetch [--all] [--prune]                # Fetch updates for workspace repos
 wsp repo ls                                     # List repos in the current workspace [read-only] (alias: list)
 wsp repo setup [<repos>]... [--all]             # Run setup commands for repos in the current workspace
-wsp repo setup-commands                         # Manage per-repo setup commands
+wsp repo setup-commands ls [<repo>]             # List merged setup commands with provenance [read-only] (alias: list)
+wsp repo setup-commands add [<repo>] [--registry] [--workspace] [--repo] -- <cmd>... # Add a setup command for a repo
+wsp repo setup-commands rm [<repo>] [--registry] [--workspace] [--repo] -- <cmd>... # Remove a setup command for a repo (alias: remove)
+wsp repo setup-commands clear [<repo>] [--registry] [--workspace] [--repo] [-y] # Clear all setup commands for a repo at a scope
 ```
 
 ### Config
@@ -73,6 +84,12 @@ wsp config unset <key> [--global]               # Unset a config value
 
 ```bash
 wsp doctor [--check-access] [--fix]             # Check workspace and global state for problems
+```
+
+### Bundled skills
+
+```bash
+wsp skill show <name>                           # Print a bundled skill's instructions [read-only]
 ```
 
 ## JSON Output
@@ -521,7 +538,7 @@ The examples below show one typical output per command. When an example and `--s
 }
 ```
 
-### `wsp repo setup-commands --json`
+### `wsp repo setup-commands ls --json`
 <!-- type: SetupCommandsOutput -->
 ```json
 {

@@ -131,6 +131,7 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     out.push_str("### Workspaces\n\n```bash\n");
     let ws_cmds = [
         "new", "ls", "st", "diff", "log", "sync", "exec", "cd", "rm", "recover", "rename",
+        "describe",
     ];
     for name in &ws_cmds {
         if let Some(sub) = cli.find_subcommand(name) {
@@ -138,11 +139,7 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
         }
     }
     // Workspace-scoped repo commands
-    if let Some(repo) = cli.find_subcommand("repo") {
-        for sub in repo.get_subcommands() {
-            write_cmd_line(&mut out, &["wsp", "repo"], sub);
-        }
-    }
+    write_subcommand_section(&cli, &mut out, "repo", &["wsp", "repo"]);
     out.push_str("```\n\n");
 
     // Config — top-level
@@ -155,6 +152,11 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     if let Some(sub) = cli.find_subcommand("doctor") {
         write_cmd_line(&mut out, &["wsp"], sub);
     }
+    out.push_str("```\n\n");
+
+    // Bundled skills — top-level
+    out.push_str("### Bundled skills\n\n```bash\n");
+    write_subcommand_section(&cli, &mut out, "skill", &["wsp", "skill"]);
     out.push_str("```\n\n");
 
     // --- JSON output: the schema is the reference, samples are examples ---
@@ -187,7 +189,7 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     write_schema::<ImportOutput>(&mut out, "wsp registry add --from <org> --all --json");
     write_schema::<wsp_core::output::SetupCommandsOutput>(
         &mut out,
-        "wsp repo setup-commands --json",
+        "wsp repo setup-commands ls --json",
     );
     write_schema::<crate::cli::help::HelpTopicListOutput>(&mut out, "wsp help --json");
     write_schema::<crate::cli::help::HelpTopicOutput>(&mut out, "wsp help <topic> --json");
@@ -303,6 +305,9 @@ fn write_cmd_line(out: &mut String, prefix: &[&str], cmd: &Command) {
         if id == "json" || id == "help" || id == "version" || id == super::schema::FLAG {
             continue;
         }
+        if arg.is_last_set() {
+            continue;
+        }
         if arg.is_positional() {
             if arg.is_required_set() {
                 write!(usage, " <{}>", id).unwrap();
@@ -338,6 +343,17 @@ fn write_cmd_line(out: &mut String, prefix: &[&str], cmd: &Command) {
         }
     }
 
+    // clap accepts a `last` positional only after a bare `--`, and everything
+    // past the `--` belongs to it, so it follows every flag.
+    if let Some(last) = cmd.get_arguments().find(|arg| arg.is_last_set()) {
+        let id = last.get_id();
+        if last.is_required_set() {
+            write!(usage, " -- <{id}>...").unwrap();
+        } else {
+            write!(usage, " [-- <{id}>...]").unwrap();
+        }
+    }
+
     // Visible aliases
     let aliases: Vec<&str> = cmd.get_visible_aliases().collect();
     let alias_suffix = if aliases.is_empty() {
@@ -365,9 +381,20 @@ fn write_subcommand_section(cli: &Command, out: &mut String, noun: &str, prefix:
         // Build the subtree so inherited options appear on its leaf commands.
         let mut parent = parent.clone().disable_help_subcommand(true);
         parent.build();
-        for sub in parent.get_subcommands() {
+        write_subcommands(out, prefix, &parent);
+    }
+}
+
+/// Write every subcommand of `parent`, descending into nested groups such as
+/// `template repo`. A group gets its own line only when it runs by itself.
+#[cfg(feature = "codegen")]
+fn write_subcommands(out: &mut String, prefix: &[&str], parent: &Command) {
+    for sub in parent.get_subcommands() {
+        if !sub.is_subcommand_required_set() {
             write_cmd_line(out, prefix, sub);
         }
+        let nested: Vec<&str> = prefix.iter().copied().chain([sub.get_name()]).collect();
+        write_subcommands(out, &nested, sub);
     }
 }
 
