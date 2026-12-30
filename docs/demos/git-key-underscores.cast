@@ -1,0 +1,6 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641061, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.540983, "o", "\r\n$ wsp config set git.branch.my_branch.remote upstream\r\n"]
+[0.638179, "o", "git.branch.my_branch.remote = upstream (global)\r\n  applied to new clones; run wsp doctor --fix to update existing repos\r\n"]
+[1.814036, "o", "\r\n$ wsp config get git.branch.my_branch.remote\r\n"]
+[1.826531, "o", "upstream\r\n"]
+[2.860728, "o", "\r\n$ cat /tmp/tmp.sG7ilQkBNM/data/wsp/config.yaml\r\ngit:\r\n  branch.my_branch.remote: upstream\r\n"]
