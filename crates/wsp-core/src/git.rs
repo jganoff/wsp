@@ -2551,6 +2551,7 @@ pub(crate) fn uncommitted_paths(dir: &Path) -> Result<Vec<String>> {
     )?;
     Ok(out
         .lines()
+        .filter(|line| !is_in_legacy_fetch_stage(dir, line))
         .map(|line| {
             // `run` trims its output, so the first line can lack the leading
             // space of its status code. A path that starts with one is quoted.

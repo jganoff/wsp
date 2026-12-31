@@ -1,0 +1,5 @@
+{"version": 2, "width": 88, "height": 12, "timestamp": 1798746515, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.211986, "o", "\r\n$ git -C app status --short\r\n"]
+[0.213438, "o", "?? .wsp-fetch-AbC123/\r\n"]
+[1.214616, "o", "\r\n$ wsp repo rm app\r\n"]
+[1.312914, "o", "Done.\r\n"]
