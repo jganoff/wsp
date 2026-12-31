@@ -47,7 +47,7 @@ The behavior differs between `check_removal_blockers` (used by `wsp rm`) and `re
 
 `remove_repos` refuses, without `--force`, when any of these is in the clone:
 
-- **Uncommitted or untracked files**, even when `status.showUntrackedFiles=no` hides untracked files from `git status`. The same applies in linked worktrees.
+- **Uncommitted or untracked files**, even when `status.showUntrackedFiles=no` hides untracked files from `git status`. The same applies in linked worktrees. An untracked `.wsp-fetch-XXXXXX/` that an interrupted wsp 0.23 or earlier left behind does not count, as long as it holds only Git's own files.
 - **A stash.** `refs/stash` decides whether there is one, because `git stash list` prints nothing when the stash reflog is missing.
 - **Commits on any local branch that are not on `origin`.** A branch other than the workspace branch and the checked-out one is safe when every commit on it is reachable from an `origin` tracking ref, or when `branch_safety()` finds it merged. A branch pushed only to another remote is refused, because wsp refreshes `origin` alone and cannot confirm the other copy.
 
