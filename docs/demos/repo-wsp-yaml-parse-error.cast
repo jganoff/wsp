@@ -1,0 +1,9 @@
+{"version": 2, "width": 110, "height": 24, "timestamp": 1798684978, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.007233, "o", "\r\n$ cat .wsp.yaml\r\n"]
+[0.007784, "o", "repos: {x: 1}\r\nsetup_commands: [keepme]\r\n"]
+[1.008897, "o", "\r\n$ wsp repo setup-commands add --repo -- new\r\n"]
+[1.011715, "o", "Error: could not parse /tmp/tmp.EfIl2GSE5Z/workspaces/demo/app/.wsp.yaml: repos: invalid type: map, expected a sequence at line 1 column 8\r\n"]
+[2.013254, "o", "\r\n$ wsp repo setup-commands ls\r\n"]
+[2.015608, "o", "Error: could not parse /tmp/tmp.EfIl2GSE5Z/workspaces/demo/app/.wsp.yaml: repos: invalid type: map, expected a sequence at line 1 column 8\r\n"]
+[3.017336, "o", "\r\n$ cat .wsp.yaml\r\n"]
+[3.01812, "o", "repos: {x: 1}\r\nsetup_commands: [keepme]\r\n"]

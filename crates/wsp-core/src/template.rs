@@ -441,12 +441,25 @@ fn template_from_metadata(meta: &workspace::Metadata) -> Result<Template> {
 /// Read only the `setup_commands` field from a repo's `.wsp.yaml`.
 ///
 /// The file is deserialized as a [`Template`] — per-repo `.wsp.yaml` and
-/// template files share the same schema. Returns `None` if the file
-/// doesn't exist, can't be read, or has no `setup_commands`.
-pub fn read_setup_commands(path: &Path) -> Option<Vec<String>> {
-    let content = crate::util::read_yaml_file(path).ok()?;
-    let tmpl: Template = serde_yaml_ng::from_str(&content).ok()?;
-    tmpl.setup_commands.filter(|v| !v.is_empty())
+/// template files share the same schema. Returns no commands if the file does
+/// not exist, holds no YAML document, or has no `setup_commands`. A file that
+/// can't be read or parsed is an error: a caller that took it for an empty one
+/// would overwrite the commands it holds.
+pub fn read_setup_commands(path: &Path) -> Result<Vec<String>> {
+    let content = match crate::util::read_yaml_file(path) {
+        Ok(content) => content,
+        Err(err)
+            if err
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(Vec::new());
+        }
+        Err(err) => bail!("could not read setup_commands: {err:#}"),
+    };
+    let tmpl: Template = serde_yaml_ng::from_str(&content)
+        .map_err(|err| anyhow::anyhow!("could not parse {}: {err}", path.display()))?;
+    Ok(tmpl.setup_commands.unwrap_or_default())
 }
 
 /// Write `setup_commands` into a `.wsp.yaml` file, preserving any unknown fields.
@@ -985,6 +998,60 @@ mod tests {
             agent_md: None,
             setup_commands: None,
             extra: Default::default(),
+        }
+    }
+
+    #[test]
+    fn read_setup_commands_cases() {
+        // (name, file contents, commands or a part of the error)
+        type Want = std::result::Result<&'static [&'static str], &'static str>;
+        let cases: &[(&str, Option<&[u8]>, Want)] = &[
+            ("missing file", None, Ok(&[])),
+            ("empty file", Some(b""), Ok(&[])),
+            ("only comments", Some(b"# later\n"), Ok(&[])),
+            ("no commands", Some(b"future_key: 1\n"), Ok(&[])),
+            ("empty list", Some(b"setup_commands: []\n"), Ok(&[])),
+            (
+                "commands",
+                Some(b"setup_commands: [a, b]\n"),
+                Ok(&["a", "b"]),
+            ),
+            (
+                "another field has the wrong type",
+                Some(b"repos: {x: 1}\nsetup_commands: [a]\n"),
+                Err("repos: invalid type: map, expected a sequence"),
+            ),
+            (
+                "commands are not a list",
+                Some(b"setup_commands: a\n"),
+                Err("setup_commands: invalid type: string"),
+            ),
+            (
+                "not YAML",
+                Some(b"setup_commands: [a\n"),
+                Err("could not parse"),
+            ),
+            (
+                "not UTF-8",
+                Some(b"setup_commands: [\"\xff\"]\n"),
+                Err("valid UTF-8"),
+            ),
+        ];
+        for (name, contents, want) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let path = tmp.path().join(".wsp.yaml");
+            if let Some(contents) = contents {
+                fs::write(&path, contents).unwrap();
+            }
+            match (read_setup_commands(&path), want) {
+                (Ok(got), Ok(want)) => assert_eq!(got, *want, "{name}"),
+                (Err(err), Err(want)) => {
+                    let err = err.to_string();
+                    assert!(err.contains(want), "{name}: {err}");
+                    assert!(err.contains(".wsp.yaml"), "{name}: {err}");
+                }
+                (got, _) => panic!("{name}: got {got:?}, want {want:?}"),
+            }
         }
     }
 

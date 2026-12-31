@@ -102,12 +102,29 @@ pub fn resolve(sources: Vec<SetupSource>) -> ResolvedSetup {
 /// - `meta`: workspace metadata (for workspace-level overrides)
 /// - `identity`: the repo identity string
 /// - `clone_dir`: the repo's clone directory (to read committed `.wsp.yaml`)
+///
+/// A `.wsp.yaml` that can't be read contributes no commands. Callers that must
+/// report it read the file themselves and use [`resolve_layers`].
 pub fn resolve_for_repo(
     cfg: &config::Config,
     tmpl: Option<&Template>,
     meta: Option<&workspace::Metadata>,
     identity: &str,
     clone_dir: Option<&Path>,
+) -> ResolvedSetup {
+    let repo_commands = clone_dir
+        .and_then(|dir| template::read_setup_commands(&dir.join(".wsp.yaml")).ok())
+        .unwrap_or_default();
+    resolve_layers(cfg, tmpl, meta, identity, repo_commands)
+}
+
+/// [`resolve_for_repo`] with the repo's committed commands already read.
+pub fn resolve_layers(
+    cfg: &config::Config,
+    tmpl: Option<&Template>,
+    meta: Option<&workspace::Metadata>,
+    identity: &str,
+    repo_commands: Vec<String>,
 ) -> ResolvedSetup {
     let mut sources = Vec::new();
 
@@ -141,13 +158,11 @@ pub fn resolve_for_repo(
         }
     }
 
-    // 3. Repo committed .wsp.yaml (only available when we have a clone dir)
-    if let Some(dir) = clone_dir
-        && let Some(cmds) = template::read_setup_commands(&dir.join(".wsp.yaml"))
-    {
+    // 3. Repo committed .wsp.yaml
+    if !repo_commands.is_empty() {
         sources.push(SetupSource {
             label: "repo",
-            commands: cmds,
+            commands: repo_commands,
         });
     }
 

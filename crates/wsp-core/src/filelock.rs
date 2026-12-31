@@ -192,13 +192,13 @@ where
 
 /// Acquire an exclusive lock on a repo's `.wsp.yaml`, load its `setup_commands`,
 /// call `f` to modify them, then write back (preserving unknown fields).
-/// Creates the file if it does not exist.
+/// Creates the file if it does not exist, and leaves one it can't parse untouched.
 pub fn with_repo_wsp_yaml<F>(wsp_yaml_path: &Path, f: F) -> Result<()>
 where
     F: FnOnce(&mut Vec<String>) -> Result<()>,
 {
     let _lock = FileLock::acquire(wsp_yaml_path, DEFAULT_TIMEOUT)?;
-    let mut commands = template::read_setup_commands(wsp_yaml_path).unwrap_or_default();
+    let mut commands = template::read_setup_commands(wsp_yaml_path)?;
     f(&mut commands)?;
     template::write_setup_commands(wsp_yaml_path, &commands)
 }
