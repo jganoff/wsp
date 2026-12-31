@@ -1872,17 +1872,14 @@ pub fn is_content_merged(dir: &Path, branch: &str, target: &str) -> Result<bool>
         Some(mb) => mb,
         None => return Ok(false), // unrelated histories cannot have content merged
     };
-    let changed_output = run(Some(dir), &["diff", "--name-only", &mb, branch])?;
-    if changed_output.is_empty() {
+    let files = changed_paths(dir, &mb, branch)?;
+    if files.is_empty() {
         // No file changes on this branch; can't determine squash-merge from content alone
         return Ok(false);
     }
-    let files: Vec<&str> = changed_output.lines().collect();
     let mut cmd = git_command()?;
     cmd.args(["diff", "--quiet", target, branch, "--"]);
-    for f in &files {
-        cmd.arg(f);
-    }
+    cmd.args(&files);
     cmd.current_dir(dir);
     let output = inherited_output(&mut cmd)?;
     match output.status.code() {
@@ -1900,6 +1897,20 @@ pub fn is_content_merged(dir: &Path, branch: &str, target: &str) -> Result<bool>
     }
 }
 
+/// Paths that differ between two revisions.
+///
+/// `-z` prints each path as it is. Without it Git quotes a path that contains
+/// a non-ASCII byte, a quote, a backslash or a control character, and the
+/// quoted text passed back to Git names no file.
+fn changed_paths(dir: &Path, from: &str, to: &str) -> Result<Vec<String>> {
+    let out = run(Some(dir), &["diff", "--name-only", "-z", from, to])?;
+    Ok(out
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
 /// Detects if merging `branch` into `target` would change nothing, by asking
 /// Git to perform the merge in memory and comparing the result to `target`.
 ///
@@ -1915,7 +1926,7 @@ pub(crate) fn merge_adds_nothing(dir: &Path, branch: &str, target: &str) -> Resu
     // A branch with no file changes of its own (an empty commit, or changes that
     // cancel out) trivially merges to nothing. That says nothing about whether
     // its commits were merged, so, like `is_content_merged`, leave it undecided.
-    if run(Some(dir), &["diff", "--name-only", &mb, branch])?.is_empty() {
+    if changed_paths(dir, &mb, branch)?.is_empty() {
         return Ok(false);
     }
     let mut cmd = git_command()?;
@@ -3095,6 +3106,36 @@ mod tests {
 
         let result = is_content_merged(&bare, "origin/feature", "origin/main").unwrap();
         assert!(result, "squash-merged branch should be content-merged");
+    }
+
+    #[test]
+    fn test_is_content_merged_false_for_non_ascii_file_name() {
+        let (bare, source, _bt, _st) = setup_bare_repo();
+        commit_on_branch(&source, "unmerged", "é.txt");
+        fetch(&bare, true).unwrap();
+
+        // The bug only shows when Git quotes the name, which is the default.
+        // Clear any setting that turns quoting off, so the check is real everywhere.
+        let quoted = StdCommand::new("git")
+            .args(["diff", "--name-only", "origin/main", "origin/unmerged"])
+            .current_dir(&bare)
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_CONFIG_COUNT")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&quoted.stdout).trim(),
+            r#""\303\251.txt""#,
+            "Git did not quote the file name, so this test cannot see the bug"
+        );
+
+        let result = is_content_merged(&bare, "origin/unmerged", "origin/main").unwrap();
+        assert!(!result, "unmerged branch judged content-merged");
+
+        squash_merge(&source, "unmerged", "main");
+        fetch(&bare, true).unwrap();
+        let result = is_content_merged(&bare, "origin/unmerged", "origin/main").unwrap();
+        assert!(result, "squash-merged branch not recognised");
     }
 
     #[test]
