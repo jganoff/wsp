@@ -355,8 +355,13 @@ Existing workspace members and their clones stay as they are.
 ### `wsp repo rm <repos...> [-f]`
 
 Remove repos from the current workspace. It works for workspace-local members
-without global registry access. `--force` is required in non-interactive use
-when safety checks cannot establish that work is saved.
+without global registry access.
+
+The clone is deleted, not moved to gc, so `wsp recover` cannot bring it back.
+Removal is refused, naming what would be lost, if the clone has uncommitted or
+untracked files, a stash, or a local branch with commits that are not on
+`origin`. It is also refused if Git cannot answer one of these checks. Use
+`--force` to remove it anyway. Ignored files are not checked.
 
 ### `wsp repo ls`
 

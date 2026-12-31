@@ -1006,7 +1006,14 @@ fn fetch_and_propagate(mirrors_dir: &Path, clone_dir: &Path, identity: &str) -> 
 /// 4. Clean linked worktree outside `ws_dir` — moving `ws_dir` to gc would
 ///    leave the external worktree with a broken `.git` file (orphaned).
 ///    Blocked even when clean; use `--force` to proceed.
-fn check_linked_worktrees(clone_dir: &Path, ws_dir: &Path, identity: &str) -> Vec<String> {
+///
+/// `changes` lists the uncommitted files for case 1.
+fn check_linked_worktrees(
+    clone_dir: &Path,
+    ws_dir: &Path,
+    identity: &str,
+    changes: fn(&Path) -> Result<Vec<String>>,
+) -> Vec<String> {
     let mut problems = Vec::new();
     let worktrees = match git::list_linked_worktrees(clone_dir) {
         Ok(wts) => wts,
@@ -1051,7 +1058,7 @@ fn check_linked_worktrees(clone_dir: &Path, ws_dir: &Path, identity: &str) -> Ve
         let wt_display = wt.path.display().to_string();
         let branch_label = wt.branch.as_deref().unwrap_or("detached HEAD");
 
-        let wt_changed = match git::changed_file_count(&wt.path) {
+        let wt_changed = match changes(&wt.path) {
             Ok(changed) => changed,
             Err(error) => {
                 problems.push(format!(
@@ -1061,7 +1068,7 @@ fn check_linked_worktrees(clone_dir: &Path, ws_dir: &Path, identity: &str) -> Ve
                 continue;
             }
         };
-        if wt_changed > 0 {
+        if !wt_changed.is_empty() {
             problems.push(format!(
                 "{} (linked worktree {} has uncommitted changes)",
                 identity, wt_display
@@ -1204,12 +1211,26 @@ pub fn rebind_to_origin(ws_dir: &Path, identity: &str) -> Result<(Metadata, Stri
     Ok((meta, rebound))
 }
 
+/// List the first few names, and how many more there are.
+fn name_first_few(names: &[String]) -> String {
+    const SHOWN: usize = 3;
+    let shown = names[..names.len().min(SHOWN)].join(", ");
+    match names.len().saturating_sub(SHOWN) {
+        0 => shown,
+        more => format!("{shown} and {more} more"),
+    }
+}
+
 /// Remove one or more repos from a workspace.
 ///
-/// Safety checks mirror those in [`check_removal_blockers`] with one key
-/// difference: both `PushedToRemote` and `Unmerged` are treated as hard
-/// blockers here because `remove_repos` has no interactive prompt path.
-/// See [`check_removal_blockers`] for the soft-blocker variant used by `wsp rm`.
+/// The clone is deleted outright, not moved to gc, so without `force` this
+/// refuses unless everything in it is known to be saved: uncommitted files,
+/// stashes, linked worktrees and every local branch. All problems are reported
+/// together, because `force` overrides them together.
+///
+/// Stricter than [`check_removal_blockers`], which `wsp rm` uses. Both
+/// `PushedToRemote` and `Unmerged` are hard blockers here, because
+/// `remove_repos` has no interactive prompt path.
 pub fn remove_repos(
     mirrors_dir: &Path,
     ws_dir: &Path,
@@ -1297,31 +1318,48 @@ pub fn remove_repos_with_refresh(
             let dn = snapshot.dir_name(identity)?;
             let clone_dir = ws_dir.join(&dn);
 
-            let changed = git::changed_file_count(&clone_dir).with_context(|| {
+            let changed = git::uncommitted_paths(&clone_dir).with_context(|| {
                 format!(
                     "cannot inspect {} for safe removal; use --force to override",
                     identity
                 )
             })?;
-            if changed > 0 {
-                // TODO: list the specific files using git::changed_files() — cap at
-                // ~3 names, fall back to "N files" for larger counts. Would have
-                // directly answered "I can't find out which ones they are."
-                problems.push(format!("{} (uncommitted changes)", identity));
-                continue;
+            if !changed.is_empty() {
+                problems.push(format!(
+                    "{} (uncommitted changes: {})",
+                    identity,
+                    name_first_few(&changed)
+                ));
             }
 
-            let wt_problems = check_linked_worktrees(&clone_dir, ws_dir, identity);
-            if !wt_problems.is_empty() {
-                problems.extend(wt_problems);
-                continue;
+            match git::stash_messages(&clone_dir) {
+                Ok(stashes) if stashes.is_empty() => {}
+                Ok(stashes) => problems.push(format!(
+                    "{} ({} stash{}: {})",
+                    identity,
+                    stashes.len(),
+                    if stashes.len() == 1 { "" } else { "es" },
+                    name_first_few(&stashes)
+                )),
+                Err(error) => {
+                    problems.push(format!(
+                        "{} (cannot check for stashes: {})",
+                        identity, error
+                    ));
+                }
             }
+
+            problems.extend(check_linked_worktrees(
+                &clone_dir,
+                ws_dir,
+                identity,
+                git::uncommitted_paths,
+            ));
 
             let current = git::branch_current(&clone_dir)
                 .with_context(|| format!("cannot determine current branch for {}", identity))?;
             if current.is_empty() || current == "HEAD" {
                 problems.push(format!("{} (detached or unresolved HEAD)", identity));
-                continue;
             }
             if let Err(error) = refresh(&clone_dir, identity) {
                 problems.push(format!("{} (refresh failed: {})", identity, error));
@@ -1336,48 +1374,49 @@ pub fn remove_repos_with_refresh(
                 problems.push(format!("{} (cannot resolve origin default branch: {}; inspect origin/HEAD or use --force)", identity, error));
                 continue;
             }
-            {
-                let target = "refs/remotes/origin/HEAD";
-
-                // Also check the currently-checked-out branch when it differs from the
-                // workspace branch — it may have unmerged work. Both PushedToRemote and
-                // Unmerged are hard blockers here since remove_repos has no prompt path.
-                if !current.is_empty()
-                    && current != "HEAD"
-                    && current != snapshot.branch
-                    && git::validate_branch_name(&current).is_ok()
-                {
-                    match git::branch_safety(&clone_dir, &current, target) {
-                        git::BranchSafety::Merged | git::BranchSafety::SquashMerged => {}
-                        git::BranchSafety::PushedToRemote => {
-                            let msg = format!(
-                                "{} (current branch '{}' is pushed but unmerged)",
-                                identity, current
-                            );
-                            problems.push(msg);
-                        }
-                        git::BranchSafety::Unmerged => {
-                            let msg =
-                                format!("{} (current branch '{}' is unmerged)", identity, current);
-                            problems.push(msg);
-                        }
-                    }
+            let branches = match git::local_branches(&clone_dir) {
+                Ok(branches) => branches,
+                Err(error) => {
+                    problems.push(format!(
+                        "{} (cannot list local branches: {})",
+                        identity, error
+                    ));
+                    continue;
                 }
-
-                if git::branch_exists(&clone_dir, &snapshot.branch) {
-                    match git::branch_safety(&clone_dir, &snapshot.branch, target) {
-                        git::BranchSafety::Merged | git::BranchSafety::SquashMerged => {}
-                        git::BranchSafety::PushedToRemote => {
-                            let msg =
-                                format!("{} (unmerged branch, but pushed to remote)", identity);
-                            problems.push(msg);
-                        }
-                        git::BranchSafety::Unmerged => {
-                            let msg = format!("{} (unmerged branch)", identity);
-                            problems.push(msg);
-                        }
+            };
+            for branch in &branches {
+                let refname = branch.refname();
+                let unpushed = match git::commits_not_on_origin(&clone_dir, &refname) {
+                    Ok(count) => count,
+                    Err(error) => {
+                        problems.push(format!(
+                            "{} (cannot check branch '{}': {})",
+                            identity, branch.name, error
+                        ));
+                        continue;
                     }
+                };
+                // The workspace branch and the checked-out branch must be merged.
+                // Any other branch only has to be on origin.
+                let must_be_merged = branch.checked_out || branch.name == snapshot.branch;
+                if unpushed == 0 && !must_be_merged {
+                    continue;
                 }
+                let detail =
+                    match git::branch_safety(&clone_dir, &refname, "refs/remotes/origin/HEAD") {
+                        git::BranchSafety::Merged | git::BranchSafety::SquashMerged => continue,
+                        _ if unpushed > 0 => format!(
+                            ": {} commit{} not on origin",
+                            unpushed,
+                            if unpushed == 1 { "" } else { "s" }
+                        ),
+                        git::BranchSafety::PushedToRemote => ", but pushed to remote".to_string(),
+                        git::BranchSafety::Unmerged => String::new(),
+                    };
+                problems.push(format!(
+                    "{} (unmerged branch '{}'{})",
+                    identity, branch.name, detail
+                ));
             }
         }
 
@@ -2509,7 +2548,7 @@ pub fn check_removal_blockers(paths: &Paths, name: &str) -> Result<RemovalBlocke
             continue;
         }
 
-        let wt_problems = check_linked_worktrees(&clone_dir, &ws_dir, identity);
+        let wt_problems = check_linked_worktrees(&clone_dir, &ws_dir, identity, git::changed_files);
         if !wt_problems.is_empty() {
             blockers.hard.extend(wt_problems);
             continue;
@@ -4585,7 +4624,7 @@ mod tests {
         );
 
         // Call the helper directly — no dirty/unpushed work, worktree is inside ws_dir
-        let problems = check_linked_worktrees(&repo_dir, &ws_dir, &identity);
+        let problems = check_linked_worktrees(&repo_dir, &ws_dir, &identity, git::changed_files);
         assert!(
             problems.is_empty(),
             "clean inside-ws_dir linked worktree should produce no problems: {:?}",
@@ -4692,7 +4731,7 @@ mod tests {
         assert_eq!(before.len(), 1);
         assert!(before[0].prunable);
 
-        let problems = check_linked_worktrees(&repo_dir, &ws_dir, &identity);
+        let problems = check_linked_worktrees(&repo_dir, &ws_dir, &identity, git::changed_files);
         assert!(problems.is_empty());
         let after = git::list_linked_worktrees(&repo_dir).unwrap();
         assert_eq!(after.len(), 1, "safety check must not prune the entry");
@@ -5899,6 +5938,213 @@ mod tests {
                 .to_string()
                 .contains("uncommitted changes")
         );
+    }
+
+    fn git_in(dir: &Path, args: &[&str]) {
+        let out = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "git {:?}: {}",
+            args,
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    /// Create the workspace `rm-ws` with one repo, change its clone with
+    /// `arrange`, then call `check` with the mirrors dir, workspace dir and
+    /// identity.
+    fn with_removable_repo(arrange: fn(&Path, &Path), check: impl FnOnce(&Path, &Path, &String)) {
+        let (paths, _data, source, identity, urls) = setup_test_env();
+        create(
+            &paths,
+            "rm-ws",
+            &BTreeMap::from([(identity.clone(), String::new())]),
+            None,
+            None,
+            &urls,
+            None,
+            None,
+        )
+        .unwrap();
+        let ws_dir = dir(&paths.workspaces_dir, "rm-ws");
+        let clone = ws_dir.join("test-repo");
+        // A tracked file, on origin, for the cases that modify one.
+        crate::testutil::local_commit(source.path(), "tracked.txt", "one");
+        git_in(&clone, &["pull", "--ff-only", "origin", "main"]);
+        git_in(&clone, &["config", "user.email", "test@test.local"]);
+        git_in(&clone, &["config", "user.name", "Test"]);
+        git_in(&clone, &["config", "commit.gpgsign", "false"]);
+        arrange(&clone, source.path());
+        check(&paths.mirrors_dir, &ws_dir, &identity);
+    }
+
+    fn stash_change(clone: &Path, message: &str) {
+        fs::write(clone.join("tracked.txt"), message).unwrap();
+        git_in(clone, &["stash", "push", "-m", message]);
+    }
+
+    fn commit_on_side_branch(clone: &Path) {
+        git_in(clone, &["checkout", "-b", "side"]);
+        crate::testutil::local_commit(clone, "side.txt", "side work");
+        git_in(clone, &["checkout", "rm-ws"]);
+    }
+
+    #[test]
+    fn remove_repos_refuses_and_names_work_that_would_be_lost() {
+        type Case = (&'static str, fn(&Path, &Path), &'static [&'static str]);
+        let cases: &[Case] = &[
+            (
+                "stash",
+                |clone, _| stash_change(clone, "half done"),
+                &["1 stash: On rm-ws: half done"],
+            ),
+            (
+                "stash whose reflog is gone",
+                |clone, _| {
+                    stash_change(clone, "half done");
+                    fs::remove_file(clone.join(".git/logs/refs/stash")).unwrap();
+                },
+                &["1 stash: no message"],
+            ),
+            (
+                "commits on another branch",
+                |clone, _| commit_on_side_branch(clone),
+                &["unmerged branch 'side': 1 commit not on origin"],
+            ),
+            (
+                "commits made after another branch was pushed",
+                |clone, _| {
+                    commit_on_side_branch(clone);
+                    git_in(clone, &["push", "origin", "side"]);
+                    git_in(clone, &["checkout", "side"]);
+                    crate::testutil::local_commit(clone, "later.txt", "later");
+                    git_in(clone, &["checkout", "rm-ws"]);
+                },
+                &["unmerged branch 'side': 1 commit not on origin"],
+            ),
+            (
+                "tag named like the workspace branch",
+                |clone, _| {
+                    crate::testutil::local_commit(clone, "work.txt", "work");
+                    git_in(clone, &["tag", "rm-ws", "origin/main"]);
+                    git_in(clone, &["checkout", "main"]);
+                },
+                &["unmerged branch 'rm-ws': 1 commit not on origin"],
+            ),
+            (
+                "untracked files hidden by config",
+                |clone, _| {
+                    git_in(clone, &["config", "status.showUntrackedFiles", "no"]);
+                    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+                        fs::write(clone.join(name), "new").unwrap();
+                    }
+                },
+                &["uncommitted changes: a.txt, b.txt, c.txt and 1 more"],
+            ),
+            (
+                "untracked files hidden by config in a linked worktree",
+                |clone, _| {
+                    git_in(clone, &["worktree", "add", "-b", "wt", "../wt"]);
+                    git_in(clone, &["config", "status.showUntrackedFiles", "no"]);
+                    fs::write(clone.join("../wt/new.txt"), "new").unwrap();
+                },
+                &["linked worktree", "has uncommitted changes"],
+            ),
+            (
+                "everything at once",
+                |clone, _| {
+                    stash_change(clone, "first");
+                    stash_change(clone, "second");
+                    commit_on_side_branch(clone);
+                    fs::write(clone.join("tracked.txt"), "changed").unwrap();
+                    fs::write(clone.join("new.txt"), "new").unwrap();
+                },
+                &[
+                    "uncommitted changes: tracked.txt, new.txt",
+                    "2 stashes: On rm-ws: second, On rm-ws: first",
+                    "unmerged branch 'side': 1 commit not on origin",
+                ],
+            ),
+            (
+                "stash ref git cannot read",
+                |clone, _| fs::write(clone.join(".git/refs/stash"), "").unwrap(),
+                &["cannot check for stashes", "refs/stash"],
+            ),
+            (
+                "branch ref git cannot read",
+                |clone, _| fs::write(clone.join(".git/refs/heads/side"), "").unwrap(),
+                &["cannot list local branches", "refs/heads/side"],
+            ),
+        ];
+        for (name, arrange, expected) in cases {
+            with_removable_repo(*arrange, |mirrors_dir, ws_dir, identity| {
+                let ids = std::slice::from_ref(identity);
+                let clone = ws_dir.join("test-repo");
+
+                let Err(error) = remove_repos(mirrors_dir, ws_dir, ids, false) else {
+                    panic!("{name}: removed the clone without --force");
+                };
+                let error = error.to_string();
+                for text in *expected {
+                    assert!(error.contains(text), "{name}: no {text:?} in: {error}");
+                }
+                assert!(clone.join(".git").is_dir(), "{name}: clone was damaged");
+                assert!(load_metadata(ws_dir).unwrap().repos.contains_key(identity));
+
+                remove_repos(mirrors_dir, ws_dir, ids, true).unwrap();
+                assert!(!clone.exists(), "{name}: --force kept the clone");
+                assert!(load_metadata(ws_dir).unwrap().repos.is_empty());
+            });
+        }
+    }
+
+    #[test]
+    fn remove_repos_allows_a_clone_with_nothing_to_lose() {
+        type Case = (&'static str, fn(&Path, &Path));
+        let cases: &[Case] = &[
+            ("untouched", |_, _| {}),
+            ("another branch without commits of its own", |clone, _| {
+                git_in(clone, &["branch", "side"]);
+            }),
+            (
+                "another branch, pushed under a different name",
+                |clone, _| {
+                    commit_on_side_branch(clone);
+                    git_in(clone, &["push", "origin", "side:renamed"]);
+                },
+            ),
+            (
+                "another branch, squash-merged and deleted on origin",
+                |clone, source| {
+                    commit_on_side_branch(clone);
+                    git_in(clone, &["push", "origin", "side"]);
+                    squash_merge_branch(source, "side", "main");
+                    git_in(clone, &["push", "origin", "--delete", "side"]);
+                },
+            ),
+            ("tag named like the merged workspace branch", |clone, _| {
+                git_in(clone, &["tag", "rm-ws"]);
+            }),
+            ("dropped stash", |clone, _| {
+                stash_change(clone, "not needed");
+                git_in(clone, &["stash", "drop"]);
+            }),
+        ];
+        for (name, arrange) in cases {
+            with_removable_repo(*arrange, |mirrors_dir, ws_dir, identity| {
+                if let Err(error) =
+                    remove_repos(mirrors_dir, ws_dir, std::slice::from_ref(identity), false)
+                {
+                    panic!("{name}: {error}");
+                }
+                assert!(!ws_dir.join("test-repo").exists(), "{name}");
+                assert!(load_metadata(ws_dir).unwrap().repos.is_empty(), "{name}");
+            });
+        }
     }
 
     #[test]
