@@ -1,0 +1,13 @@
+{"version": 2, "width": 110, "height": 32, "timestamp": 1798685077, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.016551, "o", "$ wsp recover checkout\r\n"]
+[0.620515, "o", "Error: /tmp/wspdemo/home/dev/workspaces/checkout already exists and is not an empty directory; move or rename it, then run `wsp recover checkout` again\r\n"]
+[1.422473, "o", "$ cat checkout/notes\r\n"]
+[2.024672, "o", "mine\r\n"]
+[2.825958, "o", "$ wsp ls --removed\r\n"]
+[3.429829, "o", "NAME      BRANCH    REPOS  REMOVED  EXPIRES\r\ncheckout  checkout  0      3s ago   in 7d\r\n"]
+[4.23164, "o", "$ mv checkout my-notes\r\n"]
+[5.635365, "o", "$ mkdir checkout\r\n"]
+[7.039095, "o", "$ wsp recover checkout\r\n"]
+[7.642586, "o", "Workspace \"checkout\" restored.\r\n"]
+[8.444747, "o", "$ ls -A checkout my-notes\r\n"]
+[9.0475, "o", "checkout:\r\n.agents  AGENTS.md  .claude  CLAUDE.md\t.wsp.yaml\r\n\r\nmy-notes:\r\nnotes\r\n"]

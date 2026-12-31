@@ -1,5 +1,5 @@
 use std::fs;
-use std::io::Write;
+use std::io::{ErrorKind, Write};
 use std::path::Path;
 use std::time::Duration;
 
@@ -68,20 +68,25 @@ pub struct GcEntry {
 /// intact and the error is returned.
 pub(crate) fn copy_then_delete(src: &Path, dest: &Path) -> Result<()> {
     let progress = crate::progress::Progress::start(format!("Copying {}", src.display()));
-    let mut files = 0;
-    let mut bytes = 0;
-    copy_dir_recursive(src, dest, &mut files, &mut bytes, &mut |files, bytes| {
-        progress.update(format!(
-            "Copying {}: {files} files, {bytes} bytes",
-            src.display()
-        ));
-    })
-    .inspect_err(|_| {
+    copy_dir_with_progress(src, dest, &progress).inspect_err(|_| {
         // Clean up partial copy before propagating the error
         let _ = fs::remove_dir_all(dest);
     })?;
     progress.update(format!("Deleting copied source {}", src.display()));
     fs::remove_dir_all(src).map_err(Into::into)
+}
+
+fn copy_dir_with_progress(
+    src: &Path,
+    dest: &Path,
+    progress: &crate::progress::Progress,
+) -> Result<()> {
+    copy_dir_recursive(src, dest, &mut 0, &mut 0, &mut |files, bytes| {
+        progress.update(format!(
+            "Copying {}: {files} files, {bytes} bytes",
+            src.display()
+        ));
+    })
 }
 
 /// Move a directory, falling back to recursive copy + delete if rename
@@ -656,36 +661,76 @@ pub fn restore(paths: &Paths, name: &str) -> Result<()> {
     crate::workspace::validate_name(&entry.name)?;
 
     let dest = crate::workspace::dir(&paths.workspaces_dir, &entry.name);
-    // fs::rename on Unix fails atomically if dest is a non-empty directory,
-    // so this check is a courtesy error message, not a security gate.
-    if dest.exists() {
-        // A partial workspace (directory exists but no .wsp.yaml) can be cleared
-        // to make way for the recovered workspace — there is no metadata or repo
-        // data to lose.
-        let meta_path = dest.join(crate::workspace::METADATA_FILE);
-        if !meta_path.exists() {
-            fs::remove_dir_all(&dest).map_err(|e| {
-                anyhow::anyhow!(
-                    "removing partial workspace directory {:?}: {}",
-                    entry.name,
-                    e
-                )
-            })?;
-        } else {
-            anyhow::bail!(
-                "workspace {:?} already exists; remove or rename it first",
-                entry.name
-            );
-        }
-    }
+    clear_restore_target(&dest, &entry.name)?;
 
     let src = paths.gc_dir.join(gc_name);
-    move_dir(&src, &dest)?;
+    match fs::rename(&src, &dest) {
+        Ok(()) => {}
+        Err(e) if is_cross_device(&e) => restore_by_copy(&src, &dest)?,
+        Err(e) => return Err(e.into()),
+    }
 
     // Clean up gc metadata from the restored workspace
     let _ = fs::remove_file(dest.join(GC_META_FILE));
 
     Ok(())
+}
+
+/// Make sure nothing is at `dest`, removing it only if it is an empty directory.
+///
+/// A directory without `.wsp.yaml` may be what an interrupted `wsp new` left
+/// behind, or it may be the user's own files. Nothing on disk tells the two
+/// apart, so any contents mean refusing.
+fn clear_restore_target(dest: &Path, name: &str) -> Result<()> {
+    if dest.join(crate::workspace::METADATA_FILE).exists() {
+        bail!(
+            "workspace {:?} already exists; remove or rename it first",
+            name
+        );
+    }
+
+    let occupied = match fs::symlink_metadata(dest) {
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => bail!("checking {}: {e}", dest.display()),
+        // `remove_dir` on a directory symlink deletes the link on Windows.
+        Ok(meta) if !meta.is_dir() => true,
+        Ok(_) => match fs::remove_dir(dest) {
+            Ok(()) => false,
+            Err(e) if e.kind() == ErrorKind::DirectoryNotEmpty => true,
+            Err(e) => bail!("removing empty directory {}: {e}", dest.display()),
+        },
+    };
+    if occupied {
+        bail!(
+            "{} already exists and is not an empty directory; \
+             move or rename it, then run `wsp recover {}` again",
+            dest.display(),
+            name
+        );
+    }
+    Ok(())
+}
+
+/// Restore across filesystems, publishing `dest` only once it is complete.
+///
+/// Copying straight to `dest` would leave an interrupted restore looking like
+/// the user's own directory, which blocks the retry. The copy is one level down
+/// in the staging directory so that `.wsp.yaml` never sits where
+/// `workspace::list_all` would take the staging directory for a workspace.
+fn restore_by_copy(src: &Path, dest: &Path) -> Result<()> {
+    let progress = crate::progress::Progress::start(format!("Copying {}", src.display()));
+    let parent = dest.parent().context("workspace path has no parent")?;
+    let staging = tempfile::Builder::new()
+        .prefix(".wsp-recover-")
+        .tempdir_in(parent)?;
+    let staged = staging.path().join("workspace");
+    copy_dir_with_progress(src, &staged, &progress)?;
+    // Gone before publishing, so that a kill while `src` is being deleted leaves
+    // a workspace every command accepts, not one still marked as removed.
+    let _ = fs::remove_file(staged.join(GC_META_FILE));
+    fs::rename(&staged, dest)?;
+    progress.update(format!("Deleting copied source {}", src.display()));
+    fs::remove_dir_all(src).map_err(Into::into)
 }
 
 /// Purge gc entries older than the retention period.
@@ -1679,31 +1724,139 @@ mod tests {
     }
 
     #[test]
-    fn test_restore_clears_partial_workspace_at_dest() {
-        // If a workspace directory exists at the destination but has no .wsp.yaml
-        // (partial creation), restore should clear it and proceed rather than bailing.
+    fn restore_refuses_to_replace_anything_but_an_empty_directory() {
+        type Setup = fn(&Path);
+        let cases: &[(&str, Setup, &str)] = &[
+            (
+                "user files",
+                |dest| {
+                    fs::create_dir(dest).unwrap();
+                    fs::write(dest.join("notes"), "mine").unwrap();
+                },
+                "notes",
+            ),
+            (
+                "only an empty subdirectory",
+                |dest| fs::create_dir_all(dest.join("sub")).unwrap(),
+                "sub",
+            ),
+            ("a file", |dest| fs::write(dest, "mine").unwrap(), ""),
+            #[cfg(unix)]
+            (
+                "a symlink to an empty directory",
+                |dest| {
+                    let target = dest.with_file_name("elsewhere");
+                    fs::create_dir(&target).unwrap();
+                    std::os::unix::fs::symlink(&target, dest).unwrap();
+                },
+                "",
+            ),
+        ];
+
+        for (case, setup, survivor) in cases {
+            let tmp = tempfile::tempdir().unwrap();
+            let paths = test_paths(tmp.path());
+            create_workspace(&paths, "taken");
+            move_to_gc(&paths, "taken", "test/taken").unwrap();
+            let dest = paths.workspaces_dir.join("taken");
+            setup(&dest);
+
+            let err = restore(&paths, "taken")
+                .expect_err(&format!("{case}: restore replaced it"))
+                .to_string();
+            assert!(
+                err.contains(&dest.display().to_string()) && err.contains("move or rename it"),
+                "{case}: {err}"
+            );
+            let kept = match *survivor {
+                "" => dest.clone(),
+                inside => dest.join(inside),
+            };
+            assert!(
+                kept.symlink_metadata().is_ok(),
+                "{case}: contents were deleted"
+            );
+            assert_eq!(list(&paths.gc_dir).unwrap().len(), 1, "{case}");
+
+            // Following the advice has to work.
+            fs::rename(&dest, tmp.path().join("moved")).unwrap();
+            restore(&paths, "taken").unwrap();
+            assert!(dest.join(crate::workspace::METADATA_FILE).exists());
+        }
+    }
+
+    #[test]
+    fn restore_replaces_an_empty_directory() {
         let tmp = tempfile::tempdir().unwrap();
         let paths = test_paths(tmp.path());
+        create_workspace(&paths, "empty-dest");
+        move_to_gc(&paths, "empty-dest", "test/empty-dest").unwrap();
+        let dest = paths.workspaces_dir.join("empty-dest");
+        fs::create_dir(&dest).unwrap();
 
-        // Set up a gc'd workspace to restore
-        create_workspace(&paths, "partial-restore");
-        crate::workspace::remove(&paths, "partial-restore", true).unwrap();
-        assert!(!paths.workspaces_dir.join("partial-restore").exists());
+        restore(&paths, "empty-dest").unwrap();
 
-        // Simulate a partial workspace at the restore destination
-        let dest = paths.workspaces_dir.join("partial-restore");
-        fs::create_dir_all(dest.join("some-partial-content")).unwrap();
-        // No .wsp.yaml written — this is the partial state
+        assert!(dest.join(crate::workspace::METADATA_FILE).exists());
+        assert!(list(&paths.gc_dir).unwrap().is_empty());
+    }
 
-        // restore() should clear the partial dir and succeed
-        restore(&paths, "partial-restore").unwrap();
+    fn names_in(dir: &Path) -> Vec<String> {
+        let mut names: Vec<_> = fs::read_dir(dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
 
-        let restored = paths.workspaces_dir.join("partial-restore");
-        assert!(restored.exists(), "workspace should be restored");
-        assert!(
-            restored.join(crate::workspace::METADATA_FILE).exists(),
-            "restored workspace should have .wsp.yaml"
-        );
+    #[test]
+    fn restore_by_copy_moves_content_and_leaves_no_staging() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        fs::create_dir_all(src.join("sub")).unwrap();
+        fs::write(src.join("sub/file"), "data").unwrap();
+        fs::write(src.join(GC_META_FILE), "").unwrap();
+
+        restore_by_copy(&src, &dest).unwrap();
+
+        assert_eq!(fs::read_to_string(dest.join("sub/file")).unwrap(), "data");
+        assert_eq!(names_in(&dest), ["sub"], "still marked as removed");
+        assert_eq!(names_in(tmp.path()), ["dest"]);
+    }
+
+    #[test]
+    fn restore_by_copy_keeps_both_sides_when_dest_appears_during_the_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("file"), "removed workspace").unwrap();
+        fs::create_dir(&dest).unwrap();
+        fs::write(dest.join("notes"), "mine").unwrap();
+
+        restore_by_copy(&src, &dest).unwrap_err();
+
+        assert_eq!(names_in(&dest), ["notes"]);
+        assert_eq!(names_in(&src), ["file"]);
+        assert_eq!(names_in(tmp.path()), ["dest", "src"]);
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn restore_by_copy_publishes_nothing_when_the_copy_fails() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        let dest = tmp.path().join("dest");
+        fs::create_dir(&src).unwrap();
+        fs::write(src.join("file"), "data").unwrap();
+        // A socket cannot be opened for reading, even by root.
+        std::os::unix::net::UnixListener::bind(src.join("socket")).unwrap();
+
+        restore_by_copy(&src, &dest).unwrap_err();
+
+        assert_eq!(names_in(tmp.path()), ["src"]);
+        assert_eq!(names_in(&src), ["file", "socket"]);
     }
 
     /// Backdate all gc entries by the given number of days.

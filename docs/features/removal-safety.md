@@ -87,9 +87,9 @@ If a squash merge resolved conflicts by changing file contents, `is_content_merg
 `wsp rm` moves workspaces to `~/.local/share/wsp/gc/` by default instead of permanently deleting them. This follows git's reflog+gc pattern — users don't know about it until they need recovery:
 
 - `wsp rm` — silently moves to gc.
-- `wsp ls --removed` — lists recoverable workspaces with their expiry; `wsp recover <name>` restores one and cds into it.
+- `wsp ls --removed` — lists recoverable workspaces with their expiry; `wsp recover <name>` restores one and cds into it. It replaces only an empty directory. Anything else at the original path is left alone and the gc entry is kept, because a leftover from an interrupted `wsp new` looks the same as the user's own files.
 - `gc::maybe_run()` runs after every command (at most once per hour), purging entries older than `gc.retention-days` (default 7, config key `gc.retention-days`).
 
-The gc dir lives alongside mirrors in the XDG data directory (`~/.local/share/wsp/gc/`). `gc::move_dir` uses `fs::rename` when possible, falling back to recursive copy + delete for cross-filesystem moves (EXDEV). GC metadata (`.wsp-gc.yaml`) is written inside the workspace dir before the move.
+The gc dir lives alongside mirrors in the XDG data directory (`~/.local/share/wsp/gc/`). `gc::move_dir` uses `fs::rename` when possible, falling back to recursive copy + delete for cross-filesystem moves (EXDEV). A cross-filesystem restore copies into a `.wsp-recover-*` directory beside the destination and renames it into place, so an interrupted restore can be run again. A killed one leaves that directory behind; it is safe to delete. GC metadata (`.wsp-gc.yaml`) is written inside the workspace dir before the move.
 
 `workspace::remove(paths, name, force)` — always moves to gc. The one exception is an empty directory with no `.wsp.yaml`, which is deleted with `fs::remove_dir`, so a directory that has gained contents is never deleted that way.

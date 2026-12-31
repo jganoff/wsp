@@ -25,6 +25,8 @@ pub fn cmd() -> Command {
              Workspaces removed with `wsp rm` are held in a gc directory for 7 days \
              (configurable via gc.retention-days). Set gc.retention-days to 0 to keep \
              deleted workspaces indefinitely.\n\n\
+             If something is already at the workspace's original location, move or \
+             rename it first. Only an empty directory is replaced.\n\n\
              To see what can be restored, use `wsp ls --removed`.",
         )
         // The positional must stay optional in clap: `test_workspace_arg_is_optional`

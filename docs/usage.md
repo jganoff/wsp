@@ -536,6 +536,10 @@ Workspace "add-billing" removed.
 Restore a removed workspace to its original location, and cd into it — the
 mirror of `wsp new`. Only the most recent removal of a given name is restored.
 
+If something is already at that location, `wsp recover` leaves it alone and
+exits with an error. Move or rename it, then run the command again. Only an
+empty directory is replaced.
+
 The name is required. `wsp recover` on its own is an error pointing at
 `wsp ls --removed`, which is where you find what can be restored.
 

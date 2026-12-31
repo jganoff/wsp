@@ -39,7 +39,9 @@ RECOVERY
   wsp ls --removed      List recoverable workspaces, with repos and expiry
   wsp recover <name>    Restore workspace to its original location
 
-  Only the most recent deletion of a given name is restored.
+  Only the most recent deletion of a given name is restored. If something is
+  already at the original location, recover refuses until you move or rename
+  it. An empty directory is replaced.
 
 STORAGE
 
