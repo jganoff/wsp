@@ -409,6 +409,31 @@ fi
 "$WSP" rm "$confirmpartial" --yes >/dev/null 2>&1
 "$WSP" rm "$confirmlater" --force >/dev/null 2>&1
 
+# Without .wsp.yaml nothing can vouch for the contents, so --yes must not remove
+# them. --force may, and the files must come back.
+nometa="smoke-rm-no-metadata-$$"
+"$WSP" new "$nometa" --empty >/dev/null 2>&1
+echo keep >"$workspaces/$nometa/user-file"
+rm -f "$workspaces/$nometa/.wsp.yaml"
+if out=$("$WSP" rm "$nometa" --yes 2>&1); then
+    bad "rm --yes removed a workspace with contents and no .wsp.yaml"
+elif printf '%s' "$out" | grep -qF "workspace \"$nometa\" has no .wsp.yaml" \
+    && printf '%s' "$out" | grep -qF -- "--force" \
+    && [ -f "$workspaces/$nometa/user-file" ]; then
+    ok "rm --yes refuses contents without .wsp.yaml"
+else
+    bad "rm without .wsp.yaml failed for another reason: $out"
+fi
+if out=$("$WSP" rm "$nometa" --force 2>&1) \
+    && [ ! -d "$workspaces/$nometa" ] \
+    && out=$("$WSP" recover "$nometa" 2>&1) \
+    && [ "$(cat "$workspaces/$nometa/user-file" 2>/dev/null)" = keep ]; then
+    ok "rm --force without .wsp.yaml is recoverable"
+else
+    bad "rm --force without .wsp.yaml was not recoverable: $out"
+fi
+"$WSP" rm "$nometa" --force >/dev/null 2>&1
+
 # Give the batch a real terminal so the prompt itself is checked, not only the
 # non-TTY error. `script` has different command syntax on macOS and Linux.
 promptfirst="smoke-rm-prompt-first-$$"

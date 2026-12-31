@@ -457,6 +457,31 @@ try {
     Wsp rm $confirmpartial --yes | Out-Null
     Wsp rm $confirmlater --force | Out-Null
 
+    # Without .wsp.yaml nothing can vouch for the contents, so --yes must not
+    # remove them. --force may, and the files must come back.
+    $nometa = "smoke-rm-no-metadata-$((Get-Date).ToString('HHmmss'))"
+    $nometaDir = Join-Path $workspaces $nometa
+    $nometaFile = Join-Path $nometaDir "user-file"
+    Wsp new $nometa --empty | Out-Null
+    Set-Content -Path $nometaFile -Value "keep"
+    Remove-Item -Force (Join-Path $nometaDir ".wsp.yaml")
+    $nometaStderrPath = Join-Path $sandbox "rm-no-metadata.stderr"
+    & $Wsp rm $nometa --yes 1> $null 2> $nometaStderrPath
+    $nometaRc = $LASTEXITCODE
+    $nometaErr = Get-Content -Raw $nometaStderrPath
+    if ($nometaRc -eq 0) { Bad "rm --yes removed a workspace with contents and no .wsp.yaml" }
+    elseif ($nometaErr -and $nometaErr.Contains('workspace "' + $nometa + '" has no .wsp.yaml') -and
+        $nometaErr.Contains('--force') -and (Test-Path $nometaFile)) {
+        Ok "rm --yes refuses contents without .wsp.yaml"
+    } else { Bad "rm without .wsp.yaml failed for another reason: $nometaErr" }
+    Wsp rm $nometa --force | Out-Null
+    $nometaGone = -not (Test-Path $nometaDir)
+    Wsp recover $nometa | Out-Null
+    if ($nometaGone -and (Test-Path $nometaFile) -and (Get-Content $nometaFile) -eq "keep") {
+        Ok "rm --force without .wsp.yaml is recoverable"
+    } else { Bad "rm --force without .wsp.yaml was not recoverable (removed: $nometaGone)" }
+    Wsp rm $nometa --force | Out-Null
+
     # A batch reports completed work and its first failure. The final workspace
     # must be untouched so users can fix the error and rerun it explicitly.
     $failfirst = "smoke-rm-first-$((Get-Date).ToString('HHmmss'))"

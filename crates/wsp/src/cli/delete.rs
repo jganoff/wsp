@@ -22,7 +22,8 @@ pub fn cmd() -> Command {
             "Remove one or more workspaces.\n\n\
              Fetches from upstream, checks whether the workspace branch has been merged \
              (regular, squash, or rebase merge), and removes each workspace if safe. \
-             Unmerged or pushed-but-unmerged branches block removal unless --force is used.\n\n\
+             Unmerged or pushed-but-unmerged branches block removal unless --force is used. \
+             So does a missing .wsp.yaml, unless the directory is empty.\n\n\
              Workspaces are processed in the order given. Each removal is atomic; if one \
              fails, previously removed workspaces stay removed and later ones are not attempted.\n\n\
              Workspaces are moved to a gc directory and can be restored with \
@@ -39,7 +40,7 @@ pub fn cmd() -> Command {
                 .short('f')
                 .long("force")
                 .action(clap::ArgAction::SetTrue)
-                .help("Remove even if repos have pending changes, unmerged branches, or workspace root has user content"),
+                .help("Remove even if repos have pending changes, unmerged branches, no .wsp.yaml, or workspace root has user content"),
         )
         .arg(
             Arg::new("yes")
@@ -99,11 +100,12 @@ pub fn run(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
 fn remove_one(name: &str, force: bool, yes: bool, paths: &Paths) -> Result<MutationOutput> {
     let _progress =
         wsp_core::progress::Progress::start(format!("Checking removal of workspace {name}"));
-    // Partial workspace: directory exists but no .wsp.yaml (wsp new interrupted).
-    // All preconditions pass (there's nothing to check), but the content may not
-    // have been created by wsp — confirm before deleting. This is --yes territory,
-    // not --force: there's no safety invariant being overridden.
+    // No .wsp.yaml: contents fail the safety check and need --force. An empty
+    // directory passes it, so only the confirmation (--yes) is left.
     if workspace::is_partial_workspace(paths, name) {
+        if !force {
+            workspace::check_partial_workspace(paths, name)?;
+        }
         let ws_dir = workspace::dir(&paths.workspaces_dir, name);
         wsp_core::progress::eprintln!(
             "Warning: workspace {:?} has no .wsp.yaml (interrupted creation?).",
@@ -119,8 +121,8 @@ fn remove_one(name: &str, force: bool, yes: bool, paths: &Paths) -> Result<Mutat
         }
     }
 
-    // Run all safety checks upfront (unless --force bypasses them all, or this is a
-    // partial workspace which has no metadata to check and is handled by remove()).
+    // Run all safety checks upfront (unless --force bypasses them all, or there is
+    // no metadata, which the check above handled).
     // This lets us error immediately on hard blockers and fold pushed-but-unmerged
     // branch warnings into the open-PR confirmation so the user only answers once.
     if !force && !workspace::is_partial_workspace(paths, name) {
@@ -275,12 +277,12 @@ fn remove_one(name: &str, force: bool, yes: bool, paths: &Paths) -> Result<Mutat
     // Pass force=true so remove() skips redundant re-checking and re-fetching.
     let gc_entry = workspace::remove(paths, name, true)?;
 
-    // A partial workspace is deleted outright rather than moved to gc. Saying
+    // An empty directory is deleted outright rather than moved to gc. Saying
     // it is recoverable would be a lie the user only finds out about when they
     // try to recover it.
     let Some(gc_entry) = gc_entry else {
         return Ok(MutationOutput::new(format!(
-            "Workspace {:?} removed. It had no metadata, so nothing was kept.",
+            "Workspace {:?} removed. It was empty, so nothing was kept.",
             name
         )));
     };
@@ -413,11 +415,11 @@ mod tests {
         );
         assert_eq!(
             output.removals[0].message.as_deref(),
-            Some("Workspace \"first\" removed. It had no metadata, so nothing was kept.")
+            Some("Workspace \"first\" removed. It was empty, so nothing was kept.")
         );
         assert_eq!(
             output.removals[1].message.as_deref(),
-            Some("Workspace \"second\" removed. It had no metadata, so nothing was kept.")
+            Some("Workspace \"second\" removed. It was empty, so nothing was kept.")
         );
     }
 
@@ -441,5 +443,42 @@ mod tests {
         );
         assert_eq!(output.removals[0].workspace, "only");
         assert!(output.removals[0].ok);
+    }
+
+    #[test]
+    fn missing_metadata_with_contents_needs_force_and_stops_the_batch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = make_test_paths(&tmp);
+        for name in ["empty", "in-use", "later"] {
+            std::fs::create_dir_all(paths.workspaces_dir.join(name)).unwrap();
+        }
+        let wip = paths.workspaces_dir.join("in-use").join("wip");
+        std::fs::write(&wip, "work").unwrap();
+
+        let args = ["wsp", "rm", "empty", "in-use", "later", "--yes"];
+        let Output::WorkspaceRemove(output) = run(&matches(&args), &paths).unwrap() else {
+            panic!("rm should return batch output");
+        };
+        let results: Vec<_> = output
+            .removals
+            .iter()
+            .map(|r| (r.workspace.as_str(), r.ok))
+            .collect();
+        assert_eq!(results, [("empty", true), ("in-use", false)]);
+        let error = output.removals[1].error.as_deref().unwrap();
+        for expected in ["\"in-use\"", "no .wsp.yaml", "--force"] {
+            assert!(error.contains(expected), "{expected:?} not in {error:?}");
+        }
+        assert_eq!(std::fs::read_to_string(&wip).unwrap(), "work");
+        assert!(paths.workspaces_dir.join("later").exists());
+
+        let args = ["wsp", "rm", "in-use", "--force"];
+        let Output::WorkspaceRemove(output) = run(&matches(&args), &paths).unwrap() else {
+            panic!("rm should return batch output");
+        };
+        assert!(output.removals[0].ok);
+        let hint = output.removals[0].hint.as_deref().unwrap_or_default();
+        assert!(hint.contains("wsp recover in-use"), "{hint:?}");
+        assert!(!wip.exists());
     }
 }

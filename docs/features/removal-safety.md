@@ -19,6 +19,19 @@
 
 6. **Current-branch safety** — If HEAD is on a different branch than the workspace branch (e.g. the user switched to `hotfix/urgent` mid-workspace), that branch is also evaluated with `branch_safety()`. This catches the primary data-loss path: workspace branch was merged and pruned, user is on a different branch with unpushed work, and `wsp rm` would have silently removed it without this check.
 
+### Missing `.wsp.yaml`
+
+The checks above need the repos and the branch that `.wsp.yaml` records. When a workspace directory has none, `wsp rm` runs `check_partial_workspace` instead:
+
+| Directory | `wsp rm` behavior |
+|---|---|
+| Empty | **Prompt** (`--yes` skips it), then deleted. There is nothing to keep, so it does not go to gc |
+| Has any contents | **Blocked**, requires `--force`, which moves it to gc like any other workspace |
+
+An interrupted `wsp new` leaves an empty directory or one or more clones. The clones are blocked too: without metadata they look the same as a workspace in use whose `.wsp.yaml` was deleted. After `wsp recover`, the directory still has no `.wsp.yaml`. `wsp ls --removed` shows its branch as `?` and counts no repos.
+
+### `wsp rm` and `wsp repo rm`
+
 The behavior differs between `check_removal_blockers` (used by `wsp rm`) and `remove_repos` (used by `wsp repo rm`):
 
 | Function | `PushedToRemote` on current branch | `Unmerged` on current branch |
@@ -61,4 +74,4 @@ If a squash merge resolved conflicts by changing file contents, `is_content_merg
 
 The gc dir lives alongside mirrors in the XDG data directory (`~/.local/share/wsp/gc/`). `gc::move_dir` uses `fs::rename` when possible, falling back to recursive copy + delete for cross-filesystem moves (EXDEV). GC metadata (`.wsp-gc.yaml`) is written inside the workspace dir before the move.
 
-`workspace::remove(paths, name, force)` — always moves to gc. There is no bypass.
+`workspace::remove(paths, name, force)` — always moves to gc. The one exception is an empty directory with no `.wsp.yaml`, which is deleted with `fs::remove_dir`, so a directory that has gained contents is never deleted that way.
