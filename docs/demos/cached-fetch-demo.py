@@ -43,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix="wsp-demo-") as tmp:
         '#!/bin/sh\n'
         'if [ "$WSP_DEMO_SLOW" = 1 ]; then\n'
         '  case "$PWD" in\n'
-        '    */.wsp-fetch-*)\n'
+        '    */wsp-fetch-*)\n'
         '      if [ "$1" = fetch ]; then\n'
         '        sleep 1.5\n'
         '        printf "Receiving objects: 25%% (1/4), 1.00 KiB | 2.00 KiB/s\\r" >&2\n'

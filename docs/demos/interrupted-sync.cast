@@ -1,0 +1,9 @@
+{"version": 2, "width": 88, "height": 22, "timestamp": 1798685928, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.254631, "o", "$ wsp sync dev    # killed with SIGKILL while fetching\r\n"]
+[1.358728, "o", "\r\n$ git -C app status --short --branch\r\n"]
+[1.360571, "o", "## dev\r\n"]
+[2.361917, "o", "\r\n$ wsp sync\r\n"]
+[2.45429, "o", "remote: Total 3 (delta 0), reused 3 (delta 0), pack-reused 0\r\n  ok    app\r\n"]
+[2.471618, "o", "Workspace: dev  Branch: dev\r\n\r\nREPOSITORY  ACTION                   RESULT\r\napp         rebase onto origin/main  fast-forwarded 1 commit(s)\r\n"]
+[3.473474, "o", "\r\n$ wsp repo rm app\r\n"]
+[3.559488, "o", "Done.\r\n"]

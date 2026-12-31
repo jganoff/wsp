@@ -343,13 +343,16 @@ pub fn fetch_with_progress(dir: &Path, prune: bool) -> Result<()> {
 
 fn operation_label(dir: Option<&Path>, phase: &str) -> String {
     let name = dir.and_then(|path| {
-        let path = if path
-            .file_name()
-            .is_some_and(|name| name.to_string_lossy().starts_with(".wsp-fetch-"))
-        {
-            path.parent().unwrap_or(path)
-        } else {
-            path
+        // A fetch stage is named after the repository whose Git directory
+        // holds it: `app/.git/wsp-fetch-x` and `app.git/wsp-fetch-x` are `app`.
+        let path = match path.file_name().zip(path.parent()) {
+            Some((name, git_dir)) if name.to_string_lossy().starts_with(FETCH_STAGE_PREFIX) => {
+                match git_dir.parent() {
+                    Some(clone) if git_dir.file_name().is_some_and(|name| name == ".git") => clone,
+                    _ => git_dir,
+                }
+            }
+            _ => path,
         };
         path.file_name()
             .map(|name| name.to_string_lossy().trim_end_matches(".git").to_owned())
@@ -1180,10 +1183,7 @@ fn fetch_at_url_with_refspecs(
     allow_rewrites: bool,
 ) -> Result<()> {
     let object_format = run_sanitized(Some(dir), &["rev-parse", "--show-object-format=storage"])?;
-    let stage = tempfile::Builder::new()
-        .prefix(".wsp-fetch-")
-        .tempdir_in(dir)
-        .with_context(|| format!("creating a private fetch stage in {}", dir.display()))?;
+    let stage = FetchStage::create(dir)?;
     let stage_path = path_str(stage.path())?;
 
     // Fetch into a private bare repository so the clone's remote configuration
@@ -1217,6 +1217,71 @@ fn fetch_at_url_with_refspecs(
     let staged_refs = fetched_refs(&fetched, namespaces)?;
     import_staged_fetch(dir, stage.path(), namespaces, refspecs, prune, &staged_refs)?;
     Ok(())
+}
+
+const FETCH_STAGE_PREFIX: &str = "wsp-fetch-";
+
+/// The private repository one fetch downloads into.
+///
+/// It lives in the Git directory the fetch is about to update. A killed fetch
+/// cannot clean up after itself, and Git never reports what is in there as a
+/// change to the working tree. It is also the one place a fetch is certain to
+/// be able to write: a sandbox may expose nothing outside the workspace.
+struct FetchStage {
+    // Fields drop in order: the stage must be gone before its lock is released.
+    dir: tempfile::TempDir,
+    _in_use: fs::File,
+}
+
+impl FetchStage {
+    /// Every live stage holds a shared lock, which the operating system
+    /// releases however its process ends. Getting the lock exclusively
+    /// therefore proves that all existing stages are abandoned.
+    fn create(repo: &Path) -> Result<Self> {
+        let git_dir = git_common_dir(repo)?;
+        let lock_path = git_dir.join("wsp-fetch.lock");
+        let in_use = fs::OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(&lock_path)
+            .with_context(|| format!("opening lock file {}", lock_path.display()))?;
+        if in_use.try_lock().is_ok() {
+            for entry in fs::read_dir(&git_dir)?.flatten() {
+                let name = entry.file_name();
+                if name.to_string_lossy().starts_with(FETCH_STAGE_PREFIX) {
+                    // A Git child that outlived its wsp can still be writing
+                    // here. Whatever survives is left for the next fetch.
+                    let _ = fs::remove_dir_all(entry.path());
+                }
+            }
+            in_use.unlock()?;
+        }
+        in_use
+            .lock_shared()
+            .with_context(|| format!("locking {}", lock_path.display()))?;
+        let dir = tempfile::Builder::new()
+            .prefix(FETCH_STAGE_PREFIX)
+            .tempdir_in(&git_dir)
+            .with_context(|| format!("creating a private fetch stage in {}", git_dir.display()))?;
+        Ok(Self {
+            dir,
+            _in_use: in_use,
+        })
+    }
+
+    fn path(&self) -> &Path {
+        self.dir.path()
+    }
+}
+
+/// The Git directory shared by a repository and all of its linked worktrees.
+fn git_common_dir(dir: &Path) -> Result<PathBuf> {
+    run_sanitized(
+        Some(dir),
+        &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+    )
+    .map(PathBuf::from)
 }
 
 /// Git uses an alternate object database and its refs for fetch negotiation.
@@ -2311,21 +2376,68 @@ pub fn list_linked_worktrees(dir: &Path) -> Result<Vec<LinkedWorktree>> {
 }
 
 pub fn changed_file_count(dir: &Path) -> Result<u32> {
-    let out = run(Some(dir), &["status", "--short"])?;
-    if out.is_empty() {
-        Ok(0)
-    } else {
-        Ok(out.lines().count() as u32)
-    }
+    Ok(changed_files(dir)?.len() as u32)
 }
 
 pub fn changed_files(dir: &Path) -> Result<Vec<String>> {
     let out = run(Some(dir), &["status", "--short"])?;
-    if out.is_empty() {
-        Ok(vec![])
-    } else {
-        Ok(out.lines().map(|l| l.to_string()).collect())
-    }
+    Ok(out
+        .lines()
+        .filter(|line| !is_in_legacy_fetch_stage(dir, line))
+        .map(str::to_string)
+        .collect())
+}
+
+/// LEGACY(v0.23): whether a `git status --short` line is about a fetch stage
+/// in the working tree rather than the developer's work.
+///
+/// wsp up to 0.23 staged fetches in `<clone>/.wsp-fetch-XXXXXX` and left the
+/// stage there when interrupted. Such a stage holds no lock, so nothing can
+/// tell an abandoned one from one an older wsp is still using. It is therefore
+/// never deleted, only not counted.
+///
+/// To be recognized it must be untracked, have a name wsp generates, and hold
+/// nothing but what Git puts at the top of a bare repository. It may be
+/// incomplete, so nothing is required to exist.
+fn is_in_legacy_fetch_stage(dir: &Path, status_line: &str) -> bool {
+    const GIT_ENTRIES: &[&str] = &[
+        "FETCH_HEAD",
+        "HEAD",
+        "branches",
+        "config",
+        "description",
+        "gc.log",
+        "gc.pid",
+        "hooks",
+        "info",
+        "logs",
+        "objects",
+        "packed-refs",
+        "refs",
+        "reftable",
+        "shallow",
+    ];
+    let Some((name, _)) = status_line
+        .strip_prefix("?? ")
+        .and_then(|path| path.split_once('/'))
+    else {
+        return false;
+    };
+    let generated = name
+        .strip_prefix(".wsp-fetch-")
+        .is_some_and(|id| id.len() == 6 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+    generated
+        && fs::read_dir(dir.join(name)).is_ok_and(|mut entries| {
+            entries.all(|entry| {
+                entry.is_ok_and(|entry| {
+                    let name = entry.file_name();
+                    let name = name.to_string_lossy();
+                    let name = name.strip_suffix(".lock").unwrap_or(&name);
+                    // Git writes `shallow` through a `shallow_XXXXXX` file.
+                    GIT_ENTRIES.contains(&name) || name.starts_with("shallow_")
+                })
+            })
+        })
 }
 
 /// List top-level file names in a tree-ish (e.g., HEAD) of a bare repo.
@@ -3433,6 +3545,117 @@ mod tests {
             remote_get_configured_url(&clone, "origin").unwrap(),
             captured
         );
+    }
+
+    #[test]
+    fn a_new_fetch_reclaims_only_stages_no_process_holds() {
+        let (clone, _source, _ct, _st) = setup_clone_repo();
+        let live = FetchStage::create(&clone).unwrap();
+        // A killed process loses its lock and leaves its directory.
+        let killed = FetchStage::create(&clone).unwrap().dir.keep();
+
+        let concurrent = FetchStage::create(&clone).unwrap();
+        assert!(live.path().is_dir(), "a stage in use was removed");
+        assert!(killed.is_dir(), "a live stage makes the others uncertain");
+
+        drop((live, concurrent));
+        let next = FetchStage::create(&clone).unwrap();
+        assert!(!killed.exists(), "an abandoned stage was not reclaimed");
+        assert!(next.path().is_dir());
+        assert!(clone.join(".git/HEAD").exists());
+    }
+
+    #[test]
+    fn a_linked_worktree_stages_its_fetch_in_the_shared_git_directory() {
+        let (clone, source, _ct, _st) = setup_clone_repo();
+        let parent = tempfile::tempdir().unwrap();
+        let worktree = parent.path().join("linked");
+        git_ok(
+            &clone,
+            &["worktree", "add", worktree.to_str().unwrap(), "-b", "side"],
+        );
+
+        let stage = FetchStage::create(&worktree).unwrap();
+        assert_eq!(
+            stage.path().parent().unwrap().canonicalize().unwrap(),
+            clone.join(".git").canonicalize().unwrap()
+        );
+        drop(stage);
+
+        crate::testutil::local_commit(&source, "upstream.txt", "new");
+        fetch_remote(&worktree, "origin", true).unwrap();
+        let branch = branch_current(&source).unwrap();
+        assert_eq!(
+            run(Some(&worktree), &["rev-parse", &format!("origin/{branch}")]).unwrap(),
+            run(Some(&source), &["rev-parse", "HEAD"]).unwrap()
+        );
+        assert_eq!(changed_file_count(&worktree).unwrap(), 0);
+    }
+
+    #[test]
+    fn a_fetch_stage_is_labelled_with_its_repository() {
+        for (stage, want) in [
+            ("/ws/app/.git/wsp-fetch-AbC123", "app · Git fetch"),
+            ("/mirrors/acme/app.git/wsp-fetch-AbC123", "app · Git fetch"),
+            ("/ws/app", "app · Git fetch"),
+        ] {
+            assert_eq!(operation_label(Some(Path::new(stage)), "fetch"), want);
+        }
+    }
+
+    #[test]
+    fn only_a_fetch_stage_wsp_left_is_not_a_change() {
+        let cases: &[(&str, &[&str], bool)] = &[
+            (".wsp-fetch-AbC123", &["HEAD", "objects/x", "refs/x"], true),
+            // Killed inside `git init`, or while Git replaced a file.
+            (".wsp-fetch-AbC123", &["hooks/pre-commit.sample"], true),
+            (
+                ".wsp-fetch-AbC123",
+                &["HEAD", "config.lock", "shallow_a1B2c3"],
+                true,
+            ),
+            (".wsp-fetch-AbC123", &["HEAD", "notes.txt"], false),
+            (".wsp-fetch-notes", &["HEAD"], false),
+            (".wsp-fetch-AbC1234", &["HEAD"], false),
+            (".wsp-fetch-ab_123", &["HEAD"], false),
+            ("wsp-fetch-AbC123", &["HEAD"], false),
+            ("src/.wsp-fetch-AbC123", &["HEAD"], false),
+        ];
+        for (name, files, is_stage) in cases {
+            let (clone, _source, _ct, _st) = setup_clone_repo();
+            for file in *files {
+                let path = clone.join(name).join(file);
+                fs::create_dir_all(path.parent().unwrap()).unwrap();
+                fs::write(path, "x").unwrap();
+            }
+            fs::write(clone.join("mine.txt"), "x").unwrap();
+            // `all` lists every file in the stage instead of its directory.
+            for untracked in ["normal", "all"] {
+                run(
+                    Some(&clone),
+                    &["config", "status.showUntrackedFiles", untracked],
+                )
+                .unwrap();
+                let changed = changed_files(&clone).unwrap();
+                assert_eq!(
+                    changed == ["?? mine.txt"],
+                    *is_stage,
+                    "{name} {files:?} {untracked}: {changed:?}"
+                );
+                assert!(changed.contains(&"?? mine.txt".to_string()));
+                assert_eq!(changed_file_count(&clone).unwrap(), changed.len() as u32);
+            }
+        }
+    }
+
+    #[test]
+    fn a_tracked_file_in_a_fetch_stage_is_still_a_change() {
+        let (clone, _source, _ct, _st) = setup_clone_repo();
+        let head = clone.join(".wsp-fetch-AbC123/HEAD");
+        fs::create_dir(head.parent().unwrap()).unwrap();
+        fs::write(&head, "x").unwrap();
+        git_ok(&clone, &["add", "."]);
+        assert_eq!(changed_file_count(&clone).unwrap(), 1);
     }
 
     #[test]
