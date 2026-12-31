@@ -8,10 +8,19 @@ use anyhow::Result;
 use crate::config::Config;
 use crate::workspace::Metadata;
 
+/// What [`LanguageIntegration::apply`] did.
+#[derive(Debug)]
+pub enum Applied {
+    Done,
+    /// A file the integration would write belongs to the user, so nothing was
+    /// written. Holds the explanation to show them.
+    LeftAlone(String),
+}
+
 pub trait LanguageIntegration {
     fn name(&self) -> &str;
     fn detect(&self, ws_dir: &Path, metadata: &Metadata) -> bool;
-    fn apply(&self, ws_dir: &Path, metadata: &Metadata) -> Result<()>;
+    fn apply(&self, ws_dir: &Path, metadata: &Metadata) -> Result<Applied>;
 }
 
 fn all_integrations() -> Vec<Box<dyn LanguageIntegration>> {
@@ -48,8 +57,14 @@ pub fn run_integrations(ws_dir: &Path, metadata: &Metadata, config: &Config) {
             continue;
         }
 
-        if let Err(e) = integration.apply(ws_dir, metadata) {
-            crate::progress::eprintln!("warning: {} integration failed: {}", name, e);
+        match integration.apply(ws_dir, metadata) {
+            Ok(Applied::Done) => {}
+            Ok(Applied::LeftAlone(reason)) => {
+                crate::progress::eprintln!("warning: {}", reason);
+            }
+            Err(e) => {
+                crate::progress::eprintln!("warning: {} integration failed: {}", name, e);
+            }
         }
     }
 }

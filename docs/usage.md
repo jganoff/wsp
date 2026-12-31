@@ -263,7 +263,7 @@ List all config values.
 |------------------|--------------------------------------------------------------|
 | `branch-prefix`  | Prefix prepended to workspace branch names (`prefix/name`)  |
 | `workspaces-dir` | Override the default workspaces directory (`~/dev/workspaces`) |
-| `language-integrations.go` | Auto-generate `go.work` when `go.mod` is detected (`true`/`false`) |
+| `language-integrations.go` | Auto-generate `go.work` when `go.mod` is detected (`true`/`false`). A `go.work` that wsp did not generate is left alone |
 | `agent-md`       | Auto-generate `AGENTS.md` in workspaces (`true`/`false`, default `true`) |
 | `gc.retention-days` | Days to keep removed workspaces before permanent deletion (default `7`) |
 
