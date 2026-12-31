@@ -1,6 +1,6 @@
 # Removal Safety & Branch Detection
 
-`wsp rm` and `wsp repo rm` run safety checks before removal. Both `workspace::remove` and `workspace::remove_repos` follow the same pattern:
+`wsp rm` and `wsp repo rm` run safety checks before removal. Both `workspace::remove` and `workspace::remove_repos` follow the pattern below. `wsp repo rm` checks more, because it deletes the clone outright instead of moving it to gc: see [What `wsp repo rm` also checks](#what-wsp-repo-rm-also-checks).
 
 1. **Uncommitted changes** — `changed_file_count` (dirty working tree) is checked first. If non-zero, removal is blocked immediately. Ahead-of-upstream commits are intentionally **not** checked here — they are handled by branch safety (step 5), which correctly detects squash-merged work even when the remote tracking branch has been deleted.
 2. **Linked worktrees** — `list_linked_worktrees` enumerates any linked worktrees (`git worktree add`). Each live linked worktree is checked for uncommitted changes and unpushed commits. Blocked if any are found. Entries that Git marks `prunable` are ignored because their checkout no longer exists; the safety check does not prune them or otherwise mutate the repository. (`git status` on the main working tree is blind to linked worktree changes — this check closes that gap.)
@@ -29,6 +29,24 @@ The behavior differs between `check_removal_blockers` (used by `wsp rm`) and `re
 `remove_repos` uses hard blockers for both because it has no interactive prompt path. `check_removal_blockers` uses a soft blocker for `PushedToRemote` because the code is already on the remote, and the CLI folds it into the open-PR prompt so the user sees one combined confirmation.
 
 **Exception — `PushedToRemote` with unpushed local commits:** When `branch_safety` returns `PushedToRemote` for the current branch but `commit_count("origin/<current>", "<current>") > 0`, the branch has local commits not yet pushed to the remote. This is treated as a hard blocker (`local_unmerged`) rather than a soft blocker, because the un-pushed commits are at risk of loss. Specifically: `PushedToRemote` means the remote tracking ref exists; the additional `commit_count` check catches diverged state where the user has committed locally after the last push but before the PR was opened (or after force-pushing without the local changes).
+
+## What `wsp repo rm` also checks
+
+`remove_repos` refuses, without `--force`, when any of these is in the clone:
+
+- **Uncommitted or untracked files**, even when `status.showUntrackedFiles=no` hides untracked files from `git status`. The same applies in linked worktrees.
+- **A stash.** `refs/stash` decides whether there is one, because `git stash list` prints nothing when the stash reflog is missing.
+- **Commits on any local branch that are not on `origin`.** A branch other than the workspace branch and the checked-out one is safe when every commit on it is reachable from an `origin` tracking ref, or when `branch_safety()` finds it merged. A branch pushed only to another remote is refused, because wsp refreshes `origin` alone and cannot confirm the other copy.
+
+Branches are checked by their full ref name (`refs/heads/<name>`). Git resolves a short name to a tag first, so a tag with the same name would otherwise be checked instead of the branch.
+
+If Git cannot answer a check, the clone counts as unsafe. This includes a ref that `git for-each-ref` skips with a warning because it cannot read it.
+
+All problems are reported together, each naming the files, stashes or branch at risk, because `--force` overrides them together. A clone with uncommitted changes is therefore still refreshed, so that its branches can be judged.
+
+Not checked: ignored files such as `.env`, changes Git was told not to report (`assume-unchanged`, `skip-worktree`, `submodule.<name>.ignore`), and commits reachable only from a local tag, a note or the reflog.
+
+`wsp rm` does not make these extra checks. A workspace it removes can be restored with `wsp recover` until gc retention expires.
 
 ## Expected Workflow
 

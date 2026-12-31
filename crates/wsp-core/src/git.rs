@@ -1888,6 +1888,10 @@ pub fn remote_branch_exists(dir: &Path, branch: &str) -> bool {
 /// Checks in order: merged → squash-merged → pushed to remote → unmerged.
 /// Fails closed: any git error during the merge probes returns `Unmerged`
 /// rather than silently downgrading to `PushedToRemote`.
+///
+/// `branch` may be a short name or a full `refs/heads/` name. Git resolves a
+/// short name to a tag of the same name first, so pass the full name when the
+/// answer must be about the branch.
 pub fn branch_safety(dir: &Path, branch: &str, target: &str) -> BranchSafety {
     match branch_is_merged(dir, branch, target) {
         Ok(true) => return BranchSafety::Merged,
@@ -1909,10 +1913,94 @@ pub fn branch_safety(dir: &Path, branch: &str, target: &str) -> BranchSafety {
         Ok(false) => {}
         Err(_) => return BranchSafety::Unmerged,
     }
-    if remote_branch_exists(dir, branch) {
+    let name = branch.strip_prefix(LOCAL_BRANCH_PREFIX).unwrap_or(branch);
+    if remote_branch_exists(dir, name) {
         return BranchSafety::PushedToRemote;
     }
     BranchSafety::Unmerged
+}
+
+const LOCAL_BRANCH_PREFIX: &str = "refs/heads/";
+
+/// A branch in `refs/heads/`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct LocalBranch {
+    /// Name without `refs/heads/`.
+    pub name: String,
+    /// Whether HEAD is on this branch.
+    pub checked_out: bool,
+}
+
+impl LocalBranch {
+    /// The full ref name, which no tag can shadow.
+    pub fn refname(&self) -> String {
+        format!("{LOCAL_BRANCH_PREFIX}{}", self.name)
+    }
+}
+
+pub(crate) fn local_branches(dir: &Path) -> Result<Vec<LocalBranch>> {
+    list_refs(dir, "%(HEAD)%(refname)", LOCAL_BRANCH_PREFIX)?
+        .iter()
+        .map(|line| {
+            let refname = line.trim_start_matches([' ', '*']);
+            let name = refname
+                .strip_prefix(LOCAL_BRANCH_PREFIX)
+                .with_context(|| format!("unexpected local branch {line:?}"))?;
+            Ok(LocalBranch {
+                name: name.to_string(),
+                checked_out: line.starts_with('*'),
+            })
+        })
+        .collect()
+}
+
+/// List refs, failing if Git could not read one of them.
+///
+/// `for-each-ref` skips an unreadable ref with a warning and still exits 0, so
+/// anything on stderr means the list may be incomplete.
+fn list_refs(dir: &Path, format: &str, pattern: &str) -> Result<Vec<String>> {
+    let mut cmd = git_command()?;
+    cmd.args(["for-each-ref", &format!("--format={format}"), pattern]);
+    cmd.current_dir(dir);
+    let output = inherited_output(&mut cmd)?;
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if !output.status.success() || !stderr.trim().is_empty() {
+        bail!(
+            "git for-each-ref {} (in {}): {}\n{}",
+            pattern,
+            dir.display(),
+            output.status,
+            stderr.trim()
+        );
+    }
+    Ok(String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(str::to_string)
+        .collect())
+}
+
+/// The message of each stash entry, newest first.
+pub(crate) fn stash_messages(dir: &Path) -> Result<Vec<String>> {
+    // `git stash list` reads the reflog, and prints nothing if that is gone
+    // while the stash itself remains. The ref says whether there is a stash.
+    if list_refs(dir, "%(refname)", "refs/stash")?.is_empty() {
+        return Ok(vec![]);
+    }
+    let out = run(Some(dir), &["stash", "list", "--format=%gs"])?;
+    if out.is_empty() {
+        return Ok(vec!["no message".to_string()]);
+    }
+    Ok(out.lines().map(str::to_string).collect())
+}
+
+/// Count the commits on `refname` that no `origin` tracking ref contains.
+pub(crate) fn commits_not_on_origin(dir: &Path, refname: &str) -> Result<u32> {
+    let out = run(
+        Some(dir),
+        &["rev-list", "--count", refname, "--not", "--remotes=origin"],
+    )?;
+    out.parse()
+        .with_context(|| format!("unexpected commit count {out:?} for {refname}"))
 }
 
 pub fn branch_exists(dir: &Path, branch: &str) -> bool {
@@ -2326,6 +2414,29 @@ pub fn changed_files(dir: &Path) -> Result<Vec<String>> {
     } else {
         Ok(out.lines().map(|l| l.to_string()).collect())
     }
+}
+
+/// Paths of modified and untracked files, regardless of the user's `status.*`
+/// settings.
+///
+/// [`changed_files`] honours `status.showUntrackedFiles=no`, which leaves
+/// untracked files out. Use this one before deleting the files.
+pub(crate) fn uncommitted_paths(dir: &Path) -> Result<Vec<String>> {
+    let out = run(
+        Some(dir),
+        &["status", "--porcelain", "--untracked-files=normal"],
+    )?;
+    Ok(out
+        .lines()
+        .map(|line| {
+            // `run` trims its output, so the first line can lack the leading
+            // space of its status code. A path that starts with one is quoted.
+            line.trim_start()
+                .split_once(' ')
+                .map_or(line, |(_, path)| path.trim_start())
+                .to_string()
+        })
+        .collect())
 }
 
 /// List top-level file names in a tree-ish (e.g., HEAD) of a bare repo.
@@ -3847,6 +3958,18 @@ mod tests {
             BranchSafety::Unmerged,
             "git error must return Unmerged (fail-closed), not PushedToRemote"
         );
+    }
+
+    #[test]
+    fn test_commits_not_on_origin_fails_when_the_commit_is_missing() {
+        let (clone, _source, _tmp_clone, _tmp_source) = setup_clone_repo();
+        let refname = "refs/heads/side";
+        run(Some(&clone), &["branch", "side"]).unwrap();
+        assert_eq!(commits_not_on_origin(&clone, refname).unwrap(), 0);
+
+        let missing = "1234567890123456789012345678901234567890\n";
+        fs::write(clone.join(".git").join(refname), missing).unwrap();
+        assert!(commits_not_on_origin(&clone, refname).is_err());
     }
 
     #[test]

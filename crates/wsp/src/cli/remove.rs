@@ -15,9 +15,10 @@ pub fn cmd() -> Command {
         .about("Remove repo(s) from the current workspace")
         .long_about(
             "Remove repo(s) from the current workspace.\n\n\
-             Runs the same safety checks as `wsp rm` (pending changes, branch merge status) \
-             on each repo before removal. The repo's directory is deleted but the mirror is \
-             kept. Use --force to skip safety checks.",
+             The repo's directory is deleted and cannot be recovered; the mirror is kept. \
+             Refuses if a repo has uncommitted or untracked files, a stash, or a local branch \
+             with work that is not on origin, and names what would be lost. Ignored files are \
+             not checked. Use --force to skip safety checks.",
         )
         .arg(
             Arg::new("repos")
@@ -32,7 +33,9 @@ pub fn cmd() -> Command {
                 .short('f')
                 .long("force")
                 .action(clap::ArgAction::SetTrue)
-                .help("Remove even if repos have pending changes or unmerged branches"),
+                .help(
+                    "Remove even if repos have uncommitted changes, stashes or unmerged branches",
+                ),
         )
 }
 
