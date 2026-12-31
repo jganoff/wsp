@@ -515,14 +515,15 @@ $ wsp rm alpha beta
 ```
 
 Removal blocks if any repo has uncommitted work or unmerged branches. It
-detects squash-merged branches automatically.
+detects squash-merged branches automatically. It also blocks if the directory
+has contents but no `.wsp.yaml`, because nothing in it can be checked.
 
 Removed workspaces are recoverable with `wsp recover <name>` (kept for 7 days
 by default). `wsp ls --removed` lists them.
 
 | Flag            | Description                              |
 |-----------------|------------------------------------------|
-| `-f, --force`   | Force remove even with unmerged branches |
+| `-f, --force`   | Remove even if a safety check fails      |
 
 ```
 $ wsp rm add-billing

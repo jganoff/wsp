@@ -1,0 +1,13 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798685101, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.188927, "o", "$ ls dev/app\r\n"]
+[0.891458, "o", "notes.txt\r\n"]
+[1.892731, "o", "$ rm dev/.wsp.yaml\r\n"]
+[3.596913, "o", "$ wsp rm dev --yes\r\n"]
+[4.30086, "o", "Failed to remove workspace \"dev\": workspace \"dev\" has no .wsp.yaml, so its contents cannot be \r\nchecked for unsaved work:\r\n  /tmp/wspdemo/home/dev/workspaces/dev\r\n\r\nUse --force to remove anyway\r\n"]
+[5.302726, "o", "$ wsp rm dev --force\r\n"]
+[6.006468, "o", "Warning: workspace \"dev\" has no .wsp.yaml (interrupted creation?).\r\n  Directory: /tmp/wspdemo/home/dev/workspaces/dev\r\n"]
+[6.007257, "o", "Workspace \"dev\" removed.\r\n  recoverable until 2027-01-07 — `wsp recover dev` restores it, `wsp ls --removed` lists all\r\n"]
+[7.009513, "o", "$ wsp recover dev\r\n"]
+[7.7135, "o", "Workspace \"dev\" restored.\r\n"]
+[8.715587, "o", "$ cat dev/app/notes.txt\r\n"]
+[9.417943, "o", "unsaved work\r\n"]

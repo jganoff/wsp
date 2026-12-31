@@ -160,6 +160,10 @@ pub fn compute_dir_names(identities: &[&str]) -> Result<BTreeMap<String, String>
 
 pub const METADATA_FILE: &str = ".wsp.yaml";
 
+/// Recorded as a removed workspace's branch when it had no metadata to read it
+/// from. Git does not allow `?` in a branch name.
+const UNKNOWN_BRANCH: &str = "?";
+
 pub fn dir(workspaces_dir: &Path, name: &str) -> PathBuf {
     workspaces_dir.join(name)
 }
@@ -2461,11 +2465,35 @@ fn check_go_work(ws_dir: &Path) -> Option<RootProblem> {
     }
 }
 
-/// Returns true if the workspace directory exists but has no `.wsp.yaml`
-/// (partial creation — wsp new was interrupted before metadata was written).
+/// Returns true if the workspace directory exists but has no `.wsp.yaml`:
+/// either `wsp new` was interrupted before writing it, or it was deleted from a
+/// workspace in use. The two look the same from outside.
 pub fn is_partial_workspace(paths: &Paths, name: &str) -> bool {
     let ws_dir = dir(&paths.workspaces_dir, name);
     ws_dir.exists() && !ws_dir.join(METADATA_FILE).exists()
+}
+
+/// The removal safety check for a workspace with no `.wsp.yaml`.
+///
+/// The metadata names the repos and the branch the other checks need, so
+/// without it nothing can vouch for the contents. Only an empty directory
+/// passes. A clone left by an interrupted `wsp new` does not, because it cannot
+/// be told apart from one somebody has worked in.
+pub fn check_partial_workspace(paths: &Paths, name: &str) -> Result<()> {
+    validate_name(name)?;
+    let ws_dir = dir(&paths.workspaces_dir, name);
+    let mut entries = fs::read_dir(&ws_dir)
+        .with_context(|| format!("reading workspace directory {}", ws_dir.display()))?;
+    if entries.next().is_some() {
+        bail!(
+            "workspace {:?} has no {}, so its contents cannot be checked for unsaved work:\n  \
+             {}\n\nUse --force to remove anyway",
+            name,
+            METADATA_FILE,
+            ws_dir.display()
+        );
+    }
+    Ok(())
 }
 
 /// Categorized issues that would prevent workspace removal without `--force`.
@@ -2725,24 +2753,36 @@ pub fn check_removal_blockers(paths: &Paths, name: &str) -> Result<RemovalBlocke
 
 /// Remove a workspace, returning the gc entry it became.
 ///
-/// `None` when there was nothing to preserve: a partial workspace (a directory
-/// with no `.wsp.yaml`, from an interrupted `wsp new`) is deleted outright
-/// rather than moved to gc, so it is *not* recoverable. Callers must not
-/// promise recovery on a `None`.
+/// `None` when there was nothing to preserve: an empty directory with no
+/// `.wsp.yaml` is deleted outright rather than moved to gc, so it is *not*
+/// recoverable. Callers must not promise recovery on a `None`.
 pub fn remove(paths: &Paths, name: &str, force: bool) -> Result<Option<crate::gc::GcEntry>> {
     let _progress = crate::progress::Progress::start(format!("Removing workspace {name}"));
     validate_name(name)?;
     let ws_dir = dir(&paths.workspaces_dir, name);
 
-    // Handle partial workspace: directory exists but .wsp.yaml was never written
-    // (wsp new interrupted before metadata was saved). The CLI layer handles
-    // confirmation for non-empty directories via --yes; by the time remove() is
-    // called the user has already confirmed. Just delete it.
-    let meta_path = ws_dir.join(METADATA_FILE);
-    if ws_dir.exists() && !meta_path.exists() {
-        fs::remove_dir_all(&ws_dir)
-            .map_err(|e| anyhow::anyhow!("removing partial workspace {:?}: {}", name, e))?;
-        return Ok(None);
+    if is_partial_workspace(paths, name) {
+        if !force {
+            check_partial_workspace(paths, name)?;
+        }
+        // remove_dir deletes only an empty directory, so files that appear
+        // after the check are kept in gc instead of being deleted.
+        return match fs::remove_dir(&ws_dir) {
+            Ok(()) => Ok(None),
+            Err(e)
+                if matches!(
+                    e.kind(),
+                    std::io::ErrorKind::DirectoryNotEmpty | std::io::ErrorKind::NotADirectory
+                ) =>
+            {
+                crate::gc::move_to_gc(paths, name, UNKNOWN_BRANCH).map(Some)
+            }
+            Err(e) => Err(anyhow::anyhow!(
+                "removing empty workspace directory {:?}: {}",
+                name,
+                e
+            )),
+        };
     }
 
     let meta =
@@ -9225,23 +9265,38 @@ mod tests {
     }
 
     #[test]
-    fn test_remove_partial_workspace_nonempty() {
-        // A non-empty partial workspace is removed by remove() — the CLI layer
-        // handles confirmation (--yes / prompt) before calling into the library.
+    fn test_remove_without_metadata_refuses_contents() {
         let (paths, _d, _r, _identity, _urls) = setup_test_env();
 
-        let ws_name = "partial-nonempty";
-        let ws_dir = dir(&paths.workspaces_dir, ws_name);
-        fs::create_dir_all(ws_dir.join("some-content")).unwrap();
-        std::fs::write(ws_dir.join("some-content").join("file.txt"), "data").unwrap();
+        let ws_dir = dir(&paths.workspaces_dir, "no-metadata");
+        let file = ws_dir.join("some-content").join("file.txt");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "data").unwrap();
 
-        assert!(ws_dir.exists());
-        assert!(!ws_dir.join(METADATA_FILE).exists());
+        let err = remove(&paths, "no-metadata", false)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("has no .wsp.yaml"), "{err}");
+        assert!(err.contains("--force"), "{err}");
+        assert_eq!(fs::read_to_string(&file).unwrap(), "data");
+    }
 
-        remove(&paths, ws_name, false).unwrap();
-        assert!(
-            !ws_dir.exists(),
-            "non-empty partial workspace should be removed"
-        );
+    #[test]
+    fn test_force_remove_without_metadata_is_recoverable() {
+        let (paths, _d, _r, _identity, _urls) = setup_test_env();
+
+        let ws_dir = dir(&paths.workspaces_dir, "no-metadata");
+        let file = ws_dir.join("some-content").join("file.txt");
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, "data").unwrap();
+
+        let entry = remove(&paths, "no-metadata", true)
+            .unwrap()
+            .expect("contents must go to gc, not be deleted");
+        assert!(!ws_dir.exists());
+        assert_eq!(entry.branch, UNKNOWN_BRANCH);
+
+        crate::gc::restore(&paths, "no-metadata").unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "data");
     }
 }
