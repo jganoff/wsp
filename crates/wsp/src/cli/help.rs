@@ -202,7 +202,8 @@ GIT CONFIG
 LANGUAGE INTEGRATIONS
 
   lang.<name>           Boolean. Enable/disable per-language workspace support.
-                        Available: go (generates go.work for multi-module repos).
+                        Available: go (generates go.work for multi-module repos;
+                        a go.work that wsp did not generate is left alone).
                         Default: false
 
 HINTS

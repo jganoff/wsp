@@ -2359,7 +2359,8 @@ fn check_wspignore_defaults(
     }
 }
 
-/// W11. go.work validity — check wsp-managed go.work header and regenerate if needed.
+/// W11. go.work validity — generate a missing go.work, and report one that wsp
+/// will not touch because it did not generate it.
 fn check_go_work_valid(
     ws_dir: &std::path::Path,
     meta: &workspace::Metadata,
@@ -2369,8 +2370,8 @@ fn check_go_work_valid(
     fixed: &mut usize,
 ) {
     let _progress = wsp_core::progress::Progress::start("Checking Go workspace");
-    let go_work_path = ws_dir.join("go.work");
-    if !go_work_path.exists() {
+    let go_work = lang::go::GoWork::inspect(ws_dir);
+    if matches!(go_work, lang::go::GoWork::Missing) {
         // No go.work — check if Go integration would create one
         let go = lang::go::GoIntegration;
         if lang::LanguageIntegration::detect(&go, ws_dir, meta) {
@@ -2383,7 +2384,9 @@ fn check_go_work_valid(
                 details: None,
             });
             wsp_core::progress::eprintln!("  ⚠ Go repos detected but go.work is missing");
-            if fix && let Ok(()) = lang::LanguageIntegration::apply(&go, ws_dir, meta) {
+            if fix
+                && let Ok(lang::Applied::Done) = lang::LanguageIntegration::apply(&go, ws_dir, meta)
+            {
                 // Re-emit as fixed
                 let last = checks.last_mut().unwrap();
                 last.status = CheckStatus::Ok;
@@ -2395,47 +2398,16 @@ fn check_go_work_valid(
         return;
     }
 
-    // go.work exists — check if it has the wsp header
-    if let Some(problem) = workspace::check_go_work(ws_dir) {
-        let fixable = true;
-        if fix {
-            let go = lang::go::GoIntegration;
-            match lang::LanguageIntegration::apply(&go, ws_dir, meta) {
-                Ok(()) => {
-                    checks.push(DoctorCheck {
-                        scope: ws_scope.into(),
-                        check: "go-work-valid".into(),
-                        status: CheckStatus::Ok,
-                        message: "regenerated go.work".into(),
-                        fixable,
-                        details: None,
-                    });
-                    wsp_core::progress::eprintln!("  ✓ regenerated go.work");
-                    *fixed += 1;
-                }
-                Err(e) => {
-                    checks.push(DoctorCheck {
-                        scope: ws_scope.into(),
-                        check: "go-work-valid".into(),
-                        status: CheckStatus::Warn,
-                        message: format!("go.work: {}, fix failed: {}", problem, e),
-                        fixable,
-                        details: None,
-                    });
-                    wsp_core::progress::eprintln!("  ⚠ go.work: {}, fix failed: {}", problem, e);
-                }
-            }
-        } else {
-            checks.push(DoctorCheck {
-                scope: ws_scope.into(),
-                check: "go-work-valid".into(),
-                status: CheckStatus::Warn,
-                message: format!("go.work: {}", problem),
-                fixable,
-                details: None,
-            });
-            wsp_core::progress::eprintln!("  ⚠ go.work: {}", problem);
-        }
+    if let Some(reason) = go_work.left_alone() {
+        checks.push(DoctorCheck {
+            scope: ws_scope.into(),
+            check: "go-work-valid".into(),
+            status: CheckStatus::Warn,
+            message: reason.clone(),
+            fixable: false,
+            details: None,
+        });
+        wsp_core::progress::eprintln!("  ⚠ {}", reason);
     } else {
         checks.push(DoctorCheck {
             scope: ws_scope.into(),
@@ -4655,33 +4627,51 @@ mod tests {
     }
 
     #[test]
-    fn go_work_not_wsp_managed() {
-        let tmp = tempfile::tempdir().unwrap();
-        let ws_dir = tmp.path().join("ws");
-        let meta = test_metadata(
-            "test",
-            "test/branch",
-            std::collections::BTreeMap::from([("github.com/acme/api".into(), None)]),
-        );
-        create_workspace_on_disk(&ws_dir, &meta);
+    fn go_work_not_generated_is_reported_and_not_fixable() {
+        const HAND_WRITTEN: &str = "go 1.22\n\nuse ./api\n\nreplace x/dep => ../mine\n";
+        for fix in [false, true] {
+            let tmp = tempfile::tempdir().unwrap();
+            let ws_dir = tmp.path().join("ws");
+            let meta = test_metadata(
+                "test",
+                "test/branch",
+                std::collections::BTreeMap::from([("github.com/acme/api".into(), None)]),
+            );
+            create_workspace_on_disk(&ws_dir, &meta);
+            let repo_dir = ws_dir.join("api");
+            fs::create_dir_all(&repo_dir).unwrap();
+            fs::write(
+                repo_dir.join("go.mod"),
+                "module example.com/api\n\ngo 1.22\n",
+            )
+            .unwrap();
+            fs::write(ws_dir.join("go.work"), HAND_WRITTEN).unwrap();
 
-        // go.work without wsp header
-        fs::write(ws_dir.join("go.work"), "go 1.22\n\nuse (\n\t./api\n)\n").unwrap();
+            let mut checks = Vec::new();
+            let mut fixed = 0;
+            check_go_work_valid(
+                &ws_dir,
+                &meta,
+                "workspace/test",
+                fix,
+                &mut checks,
+                &mut fixed,
+            );
 
-        let mut checks = Vec::new();
-        let mut fixed = 0;
-        check_go_work_valid(
-            &ws_dir,
-            &meta,
-            "workspace/test",
-            false,
-            &mut checks,
-            &mut fixed,
-        );
-
-        assert_eq!(checks.len(), 1);
-        assert_eq!(checks[0].status, CheckStatus::Warn);
-        assert!(checks[0].fixable);
+            assert_eq!(checks.len(), 1);
+            assert_eq!(checks[0].status, CheckStatus::Warn, "fix: {fix}");
+            assert!(!checks[0].fixable, "fix: {fix}");
+            assert!(
+                checks[0].message.contains("move it away"),
+                "{}",
+                checks[0].message
+            );
+            assert_eq!(fixed, 0, "fix: {fix}");
+            assert_eq!(
+                fs::read_to_string(ws_dir.join("go.work")).unwrap(),
+                HAND_WRITTEN
+            );
+        }
     }
 
     // -----------------------------------------------------------------------
