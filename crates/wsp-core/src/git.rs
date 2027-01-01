@@ -3756,6 +3756,15 @@ mod tests {
                 );
                 assert!(changed.contains(&"?? mine.txt".to_string()));
                 assert_eq!(changed_file_count(&clone).unwrap(), changed.len() as u32);
+                // Deletion checks ignore the same leftovers, including when
+                // `status.showUntrackedFiles=no` hides them from `changed_files`.
+                let paths = uncommitted_paths(&clone).unwrap();
+                assert!(paths.iter().any(|path| path == "mine.txt"), "{paths:?}");
+                assert_eq!(
+                    paths == ["mine.txt"],
+                    *is_stage,
+                    "{name} {files:?} {untracked}: {paths:?}"
+                );
             }
         }
     }
