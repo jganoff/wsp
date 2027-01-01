@@ -1,0 +1,13 @@
+{"version": 2, "width": 112, "height": 24, "timestamp": 1798641077, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.060461, "o", "\r\n$ wsp skill show wsp-manage | grep -E \"^wsp (describe|exec|skill|repo setup-commands|template repo) \"\r\n"]
+[0.103958, "o", "wsp template repo add <name> <repos>...         # Add repos to a template"]
+[0.104057, "o", "\r\n"]
+[0.104096, "o", "wsp template repo rm <name> <repos>...          # Remove repos from a template (alias: remove)\r\n"]
+[0.104141, "o", "wsp exec [<workspace>] -- <command>...          # Run a command in each repo of a workspace\r\n"]
+[0.104174, "o", "wsp describe [<workspace>] [-- <text>...]       # Set or update a workspace description\r\n"]
+[0.10422, "o", "wsp repo setup-commands ls [<repo>]             # List merged setup commands with provenance [read-only] (alia\r\n"]
+[0.104267, "o", "wsp repo setup-commands add [<repo>] [--registry] [--workspace] [--repo] -- <cmd>... # Add a setup command for\r\n"]
+[0.104315, "o", "wsp repo setup-commands rm [<repo>] [--registry] [--workspace] [--repo] -- <cmd>... # Remove a setup command f\r\n"]
+[0.104342, "o", "wsp repo setup-commands clear [<repo>] [--registry] [--workspace] [--repo] [-y] # Clear all setup commands for\r\n"]
+[0.104371, "o", "wsp skill show <name>                           # Print a bundled skill's instructions [read-only]\r\n"]
+[0.104415, "o", "wsp exec my-feature -- make test\r\n"]

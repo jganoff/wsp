@@ -479,6 +479,34 @@ mod tests {
         );
     }
 
+    /// Agents learn the command surface from the quick reference in
+    /// `skills/wsp-manage/SKILL.md`, so a command missing there is one they do
+    /// not know to try. Read from the committed file, which CI keeps fresh, so
+    /// this runs without the `codegen` feature.
+    #[test]
+    fn test_every_json_command_is_in_the_agent_quick_reference() {
+        let skill = include_str!("../../../../skills/wsp-manage/SKILL.md");
+        let reference = skill
+            .split_once("## Quick Reference")
+            .and_then(|(_, rest)| rest.split_once("## JSON Output"))
+            .map(|(reference, _)| reference)
+            .expect("SKILL.md has a quick reference before its JSON section");
+        let missing: Vec<&str> = json_table::ROWS
+            .iter()
+            .map(|row| row.path)
+            .filter(|path| {
+                let usage = format!("wsp {path} ");
+                !reference.lines().any(|line| line.starts_with(&usage))
+            })
+            .collect();
+        assert!(
+            missing.is_empty(),
+            "the SKILL.md quick reference does not list: {missing:?}\n  \
+             Add each command to a section in `run_generate` (cli/skill.rs) and \
+             run `just skill`."
+        );
+    }
+
     /// `--schema` covers exactly the commands with a `--json` row: a row
     /// without a schema leaves agents guessing, and a schema for an exempt
     /// command describes output it does not print.
