@@ -1008,11 +1008,14 @@ fn note_if_experimental(key: &str) {
     }
 }
 
+/// Whether normalizing renamed the key. Spelling `-` as `_` is not a rename.
+fn is_deprecated(input: &str, normalized: &str) -> bool {
+    input.replace('_', "-") != normalized.replace('_', "-")
+}
+
 /// Print a deprecation warning on stderr if the user-supplied key differs from normalized.
 fn warn_if_deprecated(input: &str, normalized: &str) {
-    // After normalize_key, underscores are already hyphens, so compare normalized form
-    let input_normalized = input.replace('_', "-");
-    if input_normalized != normalized {
+    if is_deprecated(input, normalized) {
         wsp_core::progress::eprintln!(
             "warning: '{}' is deprecated, use '{}' instead",
             input,
@@ -1279,6 +1282,44 @@ mod tests {
                 extract_hint(&out).is_some(),
                 "config set {} should produce a hint",
                 key,
+            );
+        }
+    }
+
+    #[test]
+    fn git_keys_keep_their_underscores() {
+        let tmp = tempfile::tempdir().unwrap();
+        let paths = test_paths(tmp.path());
+        let stored = || {
+            config::Config::load_from(&paths.config_path)
+                .unwrap()
+                .git_config
+                .unwrap_or_default()
+        };
+
+        do_set(&paths, "git.branch.my_branch.remote", "origin");
+        assert_eq!(
+            stored(),
+            BTreeMap::from([("branch.my_branch.remote".to_string(), "origin".to_string())])
+        );
+        do_unset(&paths, "git.branch.my_branch.remote");
+        assert!(stored().is_empty());
+    }
+
+    #[test]
+    fn only_a_renamed_key_is_deprecated() {
+        for (key, expected) in [
+            ("git.branch.my_branch.remote", false),
+            ("progress.repos.github.com/acme/my_repo", false),
+            ("sync_strategy", false),
+            ("git_config.push.default", true),
+            ("language_integrations.go", true),
+            ("experimental.shell_tmux", true),
+        ] {
+            assert_eq!(
+                is_deprecated(key, &normalize_config_key(key)),
+                expected,
+                "{key}"
             );
         }
     }

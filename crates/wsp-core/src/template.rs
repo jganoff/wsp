@@ -730,12 +730,18 @@ pub fn auto_register(tmpl: &Template, cfg: &mut config::Config, paths: &Paths) -
 // Template mutation helpers
 // ---------------------------------------------------------------------------
 
-///// Normalize a config key: convert underscores to hyphens and map old prefixes to new.
+/// Normalize a config key: convert underscores to hyphens and map old prefixes to new.
+///
+/// What follows `git.` belongs to git and is kept as written. An underscore
+/// there is part of a subsection such as the branch in `branch.my_branch.remote`,
+/// so rewriting it would name a different branch.
 pub fn normalize_key(key: &str) -> String {
-    let key = key.replace('_', "-");
-    if let Some(rest) = key.strip_prefix("git-config.") {
-        return format!("git.{rest}");
+    for prefix in ["git.", "git-config.", "git_config."] {
+        if let Some(git_key) = key.strip_prefix(prefix) {
+            return format!("git.{git_key}");
+        }
     }
+    let key = key.replace('_', "-");
     if let Some(rest) = key.strip_prefix("language-integrations.") {
         return format!("lang.{rest}");
     }
@@ -1996,6 +2002,15 @@ created: 2026-03-07T10:00:00Z
             Case {
                 input: "git-config.push.default",
                 expected: "git.push.default",
+            },
+            // Underscores inside the git key belong to git
+            Case {
+                input: "git.branch.my_branch.remote",
+                expected: "git.branch.my_branch.remote",
+            },
+            Case {
+                input: "git_config.branch.my_branch.remote",
+                expected: "git.branch.my_branch.remote",
             },
             // Old language-integrations → lang
             Case {
