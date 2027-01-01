@@ -68,6 +68,19 @@ fn unix_newlines(content: &str) -> String {
     content.replace("\r\n", "\n")
 }
 
+/// [`unix_newlines`] for bytes that may not be UTF-8.
+fn unix_newline_bytes(bytes: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut iter = bytes.iter().peekable();
+    while let Some(&b) = iter.next() {
+        if b == b'\r' && iter.peek() == Some(&&b'\n') {
+            continue;
+        }
+        out.push(b);
+    }
+    out
+}
+
 /// Splits `---\n...\n---\n` frontmatter from the text after it. Text without
 /// frontmatter comes back whole as the body.
 fn split_frontmatter(content: &str) -> (&str, &str) {
@@ -379,11 +392,14 @@ pub enum SkillFileProblem {
 /// Whether `bytes` is exactly a copy of the bundled skill `name` that wsp wrote
 /// in some release: the current instructions `wsp skill show` prints, the same
 /// with frontmatter, the current full embedded `SKILL.md`, or any past version
-/// listed in `skill_history.rs`.
+/// listed in `skill_history.rs`. Line endings are compared as `\n`, so a copy
+/// checked out or written with CRLF endings still counts as unmodified.
 fn is_unmodified_copy(name: &str, bytes: &[u8]) -> bool {
     let Some(skill) = bundled_skill(name) else {
         return false;
     };
+    let normalized = unix_newline_bytes(bytes);
+    let bytes = normalized.as_slice();
     let embedded = SKILLS
         .iter()
         .find(|(n, _)| *n == name)
@@ -1034,6 +1050,25 @@ mod tests {
     /// The oldest full `wsp-report` SKILL.md in git history. A workspace made
     /// by that release holds this text, so `--fix` must still repair it.
     const WSP_REPORT_OLDEST: &str = include_str!("skill_history_fixtures/wsp-report-0da04d9.md");
+
+    #[test]
+    fn a_past_release_copy_with_crlf_endings_is_still_a_copy() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let dir = ws.join(".claude/skills/wsp-report");
+        fs::create_dir_all(&dir).unwrap();
+        let crlf = unix_newlines(WSP_REPORT_OLDEST).replace('\n', "\r\n");
+        fs::write(dir.join("SKILL.md"), crlf).unwrap();
+
+        let problems = skill_file_problems(ws);
+        assert!(
+            problems.contains(&(
+                ".claude/skills/wsp-report/SKILL.md".to_string(),
+                SkillFileProblem::Copy
+            )),
+            "a CRLF copy must be classified as an unedited copy: {problems:?}"
+        );
+    }
 
     #[test]
     fn a_past_release_copy_is_repaired_not_reported_as_an_edit() {
