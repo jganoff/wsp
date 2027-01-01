@@ -3,7 +3,9 @@ use std::io::Write;
 use std::path::Path;
 
 use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
 
+use crate::skill_history::HISTORICAL_SKILL_DIGESTS;
 use crate::workspace::Metadata;
 
 pub const MARKER_BEGIN: &str = "<!-- wsp:begin -->";
@@ -366,9 +368,41 @@ fn ensure_claude_import(ws_dir: &Path) -> Result<()> {
 pub enum SkillFileProblem {
     /// The file does not exist.
     Missing,
-    /// The file exists but holds something other than the current stub: a
-    /// full-text copy written by an older wsp, or an edit.
-    NotStub,
+    /// The file is byte-for-byte a copy wsp wrote before skills became stubs.
+    /// Nothing in it was edited, so `doctor --fix` may replace it.
+    Copy,
+    /// The file holds something else: an edit, or a file from another source.
+    /// It is never overwritten.
+    Edited,
+}
+
+/// Whether `bytes` is exactly a copy of the bundled skill `name` that wsp wrote
+/// in some release: the current instructions `wsp skill show` prints, the same
+/// with frontmatter, the current full embedded `SKILL.md`, or any past version
+/// listed in `skill_history.rs`.
+fn is_unmodified_copy(name: &str, bytes: &[u8]) -> bool {
+    let Some(skill) = bundled_skill(name) else {
+        return false;
+    };
+    let embedded = SKILLS
+        .iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, content)| unix_newlines(content))
+        .unwrap_or_default();
+    let current = [
+        skill.body.clone(),
+        format!("---\nname: {name}\n---\n\n{}", skill.body),
+        embedded,
+    ]
+    .iter()
+    .any(|candidate| candidate.as_bytes() == bytes);
+    if current {
+        return true;
+    }
+    let digest = format!("{:x}", Sha256::digest(bytes));
+    HISTORICAL_SKILL_DIGESTS
+        .iter()
+        .any(|(n, d)| *n == name && *d == digest)
 }
 
 /// Every bundled skill file under every harness directory that differs from
@@ -386,21 +420,49 @@ pub fn skill_file_problems(ws_dir: &Path) -> Vec<(String, SkillFileProblem)> {
                 .join("SKILL.md");
             match fs::read(&path) {
                 Ok(bytes) if bytes == stub(name, content).as_bytes() => {}
-                Ok(_) => problems.push((rel, SkillFileProblem::NotStub)),
+                Ok(bytes) if is_unmodified_copy(name, &bytes) => {
+                    problems.push((rel, SkillFileProblem::Copy))
+                }
+                Ok(_) => problems.push((rel, SkillFileProblem::Edited)),
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     problems.push((rel, SkillFileProblem::Missing))
                 }
-                Err(_) => problems.push((rel, SkillFileProblem::NotStub)),
+                Err(_) => problems.push((rel, SkillFileProblem::Edited)),
             }
         }
     }
     problems
 }
 
+/// Write the stub over every skill file that is missing or an unmodified copy.
+/// Edited files are left as they are. Returns the paths written.
+pub fn repair_skill_files(ws_dir: &Path) -> Result<Vec<String>> {
+    let mut written = Vec::new();
+    for (rel, problem) in skill_file_problems(ws_dir) {
+        if problem == SkillFileProblem::Edited {
+            continue;
+        }
+        let name = rel
+            .split('/')
+            .nth(2)
+            .expect("skill paths are <harness>/skills/<name>/SKILL.md");
+        let (_, content) = SKILLS
+            .iter()
+            .find(|(n, _)| *n == name)
+            .expect("skill paths name a bundled skill");
+        let path = ws_dir.join(&rel);
+        fs::create_dir_all(path.parent().expect("skill path has a directory"))
+            .with_context(|| format!("creating {rel}'s directory"))?;
+        fs::write(&path, stub(name, content)).with_context(|| format!("writing {rel}"))?;
+        written.push(rel);
+    }
+    Ok(written)
+}
+
 /// Write the stub for every bundled skill into every harness directory,
 /// replacing whatever is there. Other skills in those directories are left
 /// alone.
-pub fn install_skill(ws_dir: &Path) -> Result<()> {
+fn install_skill(ws_dir: &Path) -> Result<()> {
     for harness in SKILL_HARNESS_DIRS {
         for (name, content) in SKILLS {
             let dir = ws_dir.join(harness).join("skills").join(name);
@@ -967,5 +1029,53 @@ mod tests {
         assert!(content.contains("| Repo | Directory |"));
         assert!(content.contains(MARKER_BEGIN));
         assert!(content.contains(MARKER_END));
+    }
+
+    /// The oldest full `wsp-report` SKILL.md in git history. A workspace made
+    /// by that release holds this text, so `--fix` must still repair it.
+    const WSP_REPORT_OLDEST: &str = include_str!("skill_history_fixtures/wsp-report-0da04d9.md");
+
+    #[test]
+    fn a_past_release_copy_is_repaired_not_reported_as_an_edit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let dir = ws.join(".claude/skills/wsp-report");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("SKILL.md"), WSP_REPORT_OLDEST).unwrap();
+
+        let problems = skill_file_problems(ws);
+        assert!(
+            problems.contains(&(
+                ".claude/skills/wsp-report/SKILL.md".to_string(),
+                SkillFileProblem::Copy
+            )),
+            "a past copy must be classified as an unedited copy: {problems:?}"
+        );
+        assert!(
+            !problems
+                .iter()
+                .any(|(rel, p)| rel.contains("wsp-report") && *p == SkillFileProblem::Edited),
+            "a past copy must not be reported as an edit: {problems:?}"
+        );
+
+        let written = repair_skill_files(ws).unwrap();
+        assert!(written.contains(&".claude/skills/wsp-report/SKILL.md".to_string()));
+        let stub_text = fs::read_to_string(dir.join("SKILL.md")).unwrap();
+        assert_ne!(stub_text, WSP_REPORT_OLDEST);
+        assert!(stub_text.contains("wsp skill show wsp-report"));
+    }
+
+    #[test]
+    fn a_hand_edit_of_a_past_copy_is_still_left_alone() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws = tmp.path();
+        let dir = ws.join(".claude/skills/wsp-report");
+        fs::create_dir_all(&dir).unwrap();
+        let edited = format!("{WSP_REPORT_OLDEST}\nMy own note.\n");
+        fs::write(dir.join("SKILL.md"), &edited).unwrap();
+
+        let written = repair_skill_files(ws).unwrap();
+        assert!(!written.contains(&".claude/skills/wsp-report/SKILL.md".to_string()));
+        assert_eq!(fs::read_to_string(dir.join("SKILL.md")).unwrap(), edited);
     }
 }

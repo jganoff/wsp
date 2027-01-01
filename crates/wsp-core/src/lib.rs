@@ -99,6 +99,7 @@ pub mod output;
 pub mod progress;
 pub mod setup_commands;
 pub mod setup_runner;
+pub(crate) mod skill_history;
 pub mod symlink;
 pub mod template;
 pub(crate) mod util;

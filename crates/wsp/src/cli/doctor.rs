@@ -1403,7 +1403,9 @@ fn check_unregistered_repos(
 
 /// W16. Every bundled skill under `.claude/skills` and `.agents/skills` is the
 /// stub this binary writes. A workspace created by an older wsp holds full-text
-/// copies, or none under `.agents`, until guidance is regenerated.
+/// copies, or none under `.agents`, until guidance is regenerated. `--fix`
+/// replaces missing files and unmodified copies; an edited file is reported and
+/// left as it is.
 fn check_skill_files(
     ws_dir: &std::path::Path,
     ws_scope: &str,
@@ -1426,70 +1428,93 @@ fn check_skill_files(
         return;
     }
 
-    let paths_with = |want: agentmd::SkillFileProblem| -> Vec<&str> {
+    let paths_with = |want: agentmd::SkillFileProblem,
+                      found: &[(String, agentmd::SkillFileProblem)]|
+     -> Vec<String> {
         found
             .iter()
             .filter(|(_, p)| *p == want)
-            .map(|(path, _)| path.as_str())
+            .map(|(path, _)| path.clone())
             .collect()
     };
-    let missing = paths_with(agentmd::SkillFileProblem::Missing);
-    let not_stub = paths_with(agentmd::SkillFileProblem::NotStub);
-    let details = serde_json::json!({ "missing": missing, "not_stub": not_stub });
+    let missing = paths_with(agentmd::SkillFileProblem::Missing, &found);
+    let copies = paths_with(agentmd::SkillFileProblem::Copy, &found);
+    let repairable = missing.len() + copies.len();
+
+    if fix && repairable > 0 {
+        match agentmd::repair_skill_files(ws_dir) {
+            Ok(written) => {
+                *fixed += 1;
+                wsp_core::progress::eprintln!(
+                    "  ✓ rewrote {} skill file{} as stubs",
+                    written.len(),
+                    if written.len() == 1 { "" } else { "s" }
+                );
+            }
+            Err(e) => {
+                wsp_core::progress::eprintln!("  ⚠ skill files need rewriting, fix failed: {e:#}");
+            }
+        }
+    }
+
+    // Re-read after any repair, so the report describes what is left.
+    let remaining = agentmd::skill_file_problems(ws_dir);
+    let missing = paths_with(agentmd::SkillFileProblem::Missing, &remaining);
+    let copies = paths_with(agentmd::SkillFileProblem::Copy, &remaining);
+    let edited = paths_with(agentmd::SkillFileProblem::Edited, &remaining);
+    let details = serde_json::json!({
+        "missing": missing,
+        "not_stub": copies,
+        "edited": edited,
+    });
+
     let problems: Vec<String> = missing
         .iter()
         .map(|path| format!("{path} missing"))
         .chain(
-            not_stub
+            copies
                 .iter()
-                .map(|path| format!("{path} is not a stub (full text or edited)")),
+                .map(|path| format!("{path} is an unedited copy of an older skill")),
+        )
+        .chain(
+            edited
+                .iter()
+                .map(|path| format!("{path} is edited, left unchanged")),
         )
         .collect();
 
-    if fix {
-        match agentmd::install_skill(ws_dir) {
-            Ok(()) => {
-                let message = format!(
-                    "rewrote {} skill file{} as stubs",
-                    found.len(),
-                    if found.len() == 1 { "" } else { "s" }
-                );
-                wsp_core::progress::eprintln!("  ✓ {message}");
-                checks.push(DoctorCheck {
-                    scope: ws_scope.into(),
-                    check: "skill-files".into(),
-                    status: CheckStatus::Ok,
-                    message,
-                    fixable: true,
-                    details: Some(details),
-                });
-                *fixed += 1;
-            }
-            Err(e) => {
-                wsp_core::progress::eprintln!("  ⚠ skill files need rewriting, fix failed: {e:#}");
-                checks.push(DoctorCheck {
-                    scope: ws_scope.into(),
-                    check: "skill-files".into(),
-                    status: CheckStatus::Warn,
-                    message: format!("skill files need rewriting, fix failed: {e:#}"),
-                    fixable: true,
-                    details: Some(details),
-                });
-            }
-        }
-    } else {
-        for p in &problems {
-            wsp_core::progress::eprintln!("  ⚠ {p}");
-        }
+    if remaining.is_empty() {
+        let message = if fix {
+            format!(
+                "rewrote {} skill file{} as stubs",
+                found.len(),
+                if found.len() == 1 { "" } else { "s" }
+            )
+        } else {
+            "skill files point at wsp skill show".into()
+        };
         checks.push(DoctorCheck {
             scope: ws_scope.into(),
             check: "skill-files".into(),
-            status: CheckStatus::Warn,
-            message: problems.join("; "),
-            fixable: true,
+            status: CheckStatus::Ok,
+            message,
+            fixable: false,
             details: Some(details),
         });
+        return;
     }
+
+    for p in &problems {
+        wsp_core::progress::eprintln!("  ⚠ {p}");
+    }
+    checks.push(DoctorCheck {
+        scope: ws_scope.into(),
+        check: "skill-files".into(),
+        status: CheckStatus::Warn,
+        message: problems.join("; "),
+        fixable: !missing.is_empty() || !copies.is_empty(),
+        details: Some(details),
+    });
 }
 
 /// W9. AGENTS.md / CLAUDE.md validity.
@@ -3675,6 +3700,7 @@ mod tests {
             Some(serde_json::json!({
                 "missing": expect(".agents"),
                 "not_stub": expect(".claude"),
+                "edited": [],
             }))
         );
         assert_eq!(
@@ -3700,11 +3726,67 @@ mod tests {
         let (checks, _) = run_skill_check(&ws_dir, false);
 
         assert_eq!(checks[0].status, CheckStatus::Warn);
+        assert!(!checks[0].fixable, "an edit is not something --fix touches");
         assert_eq!(
             checks[0].details,
             Some(serde_json::json!({
                 "missing": [],
-                "not_stub": [".agents/skills/wsp-report/SKILL.md"],
+                "not_stub": [],
+                "edited": [".agents/skills/wsp-report/SKILL.md"],
+            }))
+        );
+    }
+
+    #[test]
+    fn skill_files_fix_replaces_the_body_copy_skill_show_prints() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        let body = agentmd::bundled_skill("wsp-manage").unwrap().body;
+        let path = ws_dir.join(".claude/skills/wsp-manage/SKILL.md");
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(&path, &body).unwrap();
+
+        let (checks, fixed) = run_skill_check(&ws_dir, true);
+
+        assert_eq!(fixed, 1);
+        assert_eq!(checks[0].status, CheckStatus::Ok, "{}", checks[0].message);
+        assert!(
+            fs::read_to_string(&path)
+                .unwrap()
+                .contains("wsp skill show wsp-manage"),
+            "copy was not replaced by the stub"
+        );
+    }
+
+    #[test]
+    fn skill_files_fix_never_overwrites_an_edit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let ws_dir = tmp.path().join("ws");
+        let meta = test_metadata("test", "test/branch", std::collections::BTreeMap::new());
+        create_workspace_on_disk(&ws_dir, &meta);
+        agentmd::update(&ws_dir, &meta).unwrap();
+        let path = ws_dir.join(".claude/skills/wsp-report/SKILL.md");
+        let edited = format!("{}my own notes\n", fs::read_to_string(&path).unwrap());
+        fs::write(&path, &edited).unwrap();
+        fs::remove_dir_all(ws_dir.join(".agents/skills/wsp-manage")).unwrap();
+
+        let (checks, fixed) = run_skill_check(&ws_dir, true);
+
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            edited,
+            "edit was overwritten"
+        );
+        assert_eq!(fixed, 1, "the missing file was repaired");
+        assert_eq!(checks[0].status, CheckStatus::Warn);
+        assert_eq!(
+            checks[0].details,
+            Some(serde_json::json!({
+                "missing": [],
+                "not_stub": [],
+                "edited": [".claude/skills/wsp-report/SKILL.md"],
             }))
         );
     }
