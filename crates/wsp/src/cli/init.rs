@@ -45,8 +45,7 @@ pub fn run(matches: &ArgMatches, _paths: &Paths) -> Result<Output> {
     let cwd = crate::shellcd::invocation_dir()?;
     check_git_repo(&cwd)?;
 
-    let existing =
-        wsp_core::template::read_setup_commands(&cwd.join(".wsp.yaml")).unwrap_or_default();
+    let existing = wsp_core::template::read_setup_commands(&cwd.join(".wsp.yaml"))?;
     let commands = prompt_for_commands(&existing)?;
 
     wsp_core::template::write_setup_commands(&cwd.join(".wsp.yaml"), &commands)?;
@@ -186,7 +185,7 @@ mod tests {
         let cmds = vec!["task setup".to_string(), "lefthook install".to_string()];
         template::write_setup_commands(&path, &cmds).unwrap();
         assert!(path.exists());
-        let back = template::read_setup_commands(&path).unwrap_or_default();
+        let back = template::read_setup_commands(&path).unwrap();
         assert_eq!(back, cmds);
     }
 
@@ -213,7 +212,7 @@ mod tests {
         let path = dir.path().join(".wsp.yaml");
         template::write_setup_commands(&path, &["old".to_string()]).unwrap();
         template::write_setup_commands(&path, &["new".to_string()]).unwrap();
-        let back = template::read_setup_commands(&path).unwrap_or_default();
+        let back = template::read_setup_commands(&path).unwrap();
         assert_eq!(back, vec!["new".to_string()]);
     }
 

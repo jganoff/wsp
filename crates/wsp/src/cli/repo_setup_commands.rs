@@ -203,12 +203,17 @@ fn run_list(cfg: &config::Config, identity: &str) -> Result<Output> {
             .map(|d| ws.join(d))
     });
 
-    let resolved = wsp_core::setup_commands::resolve_for_repo(
+    let repo_commands = match clone_dir {
+        Some(dir) => wsp_core::template::read_setup_commands(&dir.join(".wsp.yaml"))?,
+        None => Vec::new(),
+    };
+
+    let resolved = wsp_core::setup_commands::resolve_layers(
         cfg,
         None, // no template context in list mode
         meta.as_ref(),
         identity,
-        clone_dir.as_deref(),
+        repo_commands,
     );
 
     let commands = resolved
@@ -346,10 +351,7 @@ fn read_commands_for_scope(
         }
         Scope::Repo => {
             let clone_dir = clone_dir_for(identity, cwd)?;
-            Ok(
-                wsp_core::template::read_setup_commands(&clone_dir.join(".wsp.yaml"))
-                    .unwrap_or_default(),
-            )
+            wsp_core::template::read_setup_commands(&clone_dir.join(".wsp.yaml"))
         }
     }
 }
