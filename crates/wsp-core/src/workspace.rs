@@ -4291,6 +4291,128 @@ mod tests {
         assert!(!ws_dir.exists());
     }
 
+    /// Commit `é.txt` on the workspace branch. Git quotes that name in
+    /// `diff --name-only` unless quoting is turned off.
+    fn commit_non_ascii_file(repo_dir: &Path) {
+        for args in [
+            ["config", "user.email", "test@test.local"],
+            ["config", "user.name", "Test"],
+            ["config", "commit.gpgsign", "false"],
+        ] {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(repo_dir)
+                .output()
+                .unwrap();
+            assert!(out.status.success());
+        }
+        fs::write(repo_dir.join("é.txt"), "work").unwrap();
+        for args in [&["add", "é.txt"][..], &["commit", "-m", "add é.txt"]] {
+            let out = Command::new("git")
+                .args(args)
+                .current_dir(repo_dir)
+                .output()
+                .unwrap();
+            assert!(
+                out.status.success(),
+                "git {args:?}: {}",
+                String::from_utf8_lossy(&out.stderr)
+            );
+        }
+        // The removal check must see the file even where Git's path quoting
+        // is turned off, so confirm Git quotes the name by default.
+        let quoted = Command::new("git")
+            .args(["diff", "--name-only", "origin/main", "HEAD"])
+            .current_dir(repo_dir)
+            .env_remove("GIT_CONFIG_PARAMETERS")
+            .env_remove("GIT_CONFIG_COUNT")
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&quoted.stdout).trim(),
+            r#""\303\251.txt""#,
+            "Git did not quote the file name, so this test cannot see the bug"
+        );
+    }
+
+    #[test]
+    fn remove_refuses_unmerged_branch_with_non_ascii_file_name() {
+        let (paths, _d, _r, identity, upstream_urls) = setup_test_env();
+        create(
+            &paths,
+            "rm-nonascii",
+            &BTreeMap::from([(identity.clone(), String::new())]),
+            None,
+            None,
+            &upstream_urls,
+            None,
+            None,
+        )
+        .unwrap();
+        let ws_dir = dir(&paths.workspaces_dir, "rm-nonascii");
+        commit_non_ascii_file(&ws_dir.join("test-repo"));
+
+        let error = remove(&paths, "rm-nonascii", false)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("unmerged branch"),
+            "expected the unmerged branch to be named: {error}"
+        );
+        assert!(ws_dir.join("test-repo/é.txt").is_file(), "work was removed");
+
+        remove(&paths, "rm-nonascii", true).unwrap();
+        assert!(!ws_dir.exists());
+    }
+
+    #[test]
+    fn remove_repos_refuses_unmerged_branch_with_non_ascii_file_name() {
+        let (paths, _d, _r, identity, upstream_urls) = setup_test_env();
+        create(
+            &paths,
+            "rmr-nonascii",
+            &BTreeMap::from([(identity.clone(), String::new())]),
+            None,
+            None,
+            &upstream_urls,
+            None,
+            None,
+        )
+        .unwrap();
+        let ws_dir = dir(&paths.workspaces_dir, "rmr-nonascii");
+        let repo_dir = ws_dir.join("test-repo");
+        commit_non_ascii_file(&repo_dir);
+
+        let error = remove_repos(
+            &paths.mirrors_dir,
+            &ws_dir,
+            std::slice::from_ref(&identity),
+            false,
+        )
+        .unwrap_err()
+        .to_string();
+        assert!(
+            error.contains("unmerged branch 'rmr-nonascii'"),
+            "expected the unmerged branch to be named: {error}"
+        );
+        assert!(repo_dir.join("é.txt").is_file(), "clone was deleted");
+        assert!(
+            load_metadata(&ws_dir)
+                .unwrap()
+                .repos
+                .contains_key(&identity)
+        );
+
+        remove_repos(
+            &paths.mirrors_dir,
+            &ws_dir,
+            std::slice::from_ref(&identity),
+            true,
+        )
+        .unwrap();
+        assert!(!repo_dir.exists());
+    }
+
     #[test]
     fn test_remove_blocks_unmerged_branch() {
         let (paths, _d, _r, identity, upstream_urls) = setup_test_env();

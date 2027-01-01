@@ -1,0 +1,13 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798746668, "env": {"SHELL": "/bin/bash", "TERM": "dumb"}}
+[0.191816, "o", "$ git -C app diff --name-only origin/main\r\n"]
+[1.196754, "o", "\"\\303\\251.txt\"\r\n"]
+[1.197038, "o", "\r\n"]
+[2.19821, "o", "$ wsp repo rm app\r\n"]
+[3.310207, "o", "Error: cannot remove repos:\r\n  - test.local/acme/app (unmerged branch 'demo': 1 commit not on origin)\r\n\r\nUse --force to remove anyway\r\n"]
+[3.310839, "o", "exit 1\r\n\r\n"]
+[4.311912, "o", "$ wsp rm demo\r\n"]
+[5.418474, "o", "Failed to remove workspace \"demo\": workspace \"demo\" has unsaved work (demo):\r\n  - test.local/acme/app (unmerged branch)\r\n\r\nUse --force to remove anyway\r\n"]
+[5.418979, "o", "exit 1\r\n\r\n"]
+[6.41997, "o", "$ ls app\r\n"]
+[7.42276, "o", "app.txt  é.txt\r\n"]
+[7.42308, "o", "\r\n"]
