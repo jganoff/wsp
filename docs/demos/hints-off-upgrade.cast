@@ -1,0 +1,9 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641069, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.098426, "o", "\r\n$ wsp config set hints false\r\n"]
+[0.106995, "o", "hints = false (global)\r\n"]
+[1.187533, "o", "\r\n# the last run was wsp 0.20.0\r\n\r\n$ wsp config get hints\r\n"]
+[1.197582, "o", "false\r\n"]
+[2.204105, "o", "\r\n# with hints on, the same upgrade is announced\r\n"]
+[2.23741, "o", "\r\n$ wsp config get hints\r\n"]
+[2.237833, "o", "true\r\n"]
+[2.247385, "o", "hint: wsp upgraded from v0.20.0 to v0.23.0. Run `wsp whatsnew` to see what changed.\r\n      (suppress: wsp config set advice.whatsnew false)\r\n"]
