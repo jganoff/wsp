@@ -812,10 +812,9 @@ impl<'a> StderrProgress<'a> {
 
 fn partial_diagnostic(line: &str) -> String {
     if let Some(scheme) = line.find("://") {
-        let start = line[..scheme]
-            .rfind(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-' | '.'))
-            .map_or(0, |i| i + 1);
-        format!("{}[URL pending]", &line[..start])
+        let before = line[..scheme]
+            .trim_end_matches(|c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
+        format!("{before}[URL pending]")
     } else {
         line.to_owned()
     }
@@ -2607,6 +2606,9 @@ mod tests {
                 "warning: [URL pending]",
             ),
             ("https://us", "[URL pending]"),
+            ("请访问：https://us", "请访问：[URL pending]"),
+            ("ouvrez «git+ssh://us", "ouvrez «[URL pending]"),
+            ("é://us", "é[URL pending]"),
         ];
         for (input, expected) in cases {
             assert_eq!(partial_diagnostic(input), expected);
