@@ -287,7 +287,8 @@ pub struct RepoDiffEntry {
     pub shortname: String,
     /// Absolute path of the clone.
     pub path: String,
-    /// Unified diff text from git. Empty when the repo has no changes.
+    /// Unified diff text from git, without its final newline. Empty when the
+    /// repo has no changes.
     pub diff: String,
     /// Why the diff could not be produced. Absent on success.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -324,8 +325,8 @@ pub struct RepoLogEntry {
     /// Commits from git log, newest first. Empty in pass-through mode, where
     /// `raw` holds git's output instead.
     pub commits: Vec<LogCommit>,
-    /// Git's own output, present when extra git log arguments were passed
-    /// through. `commits` is then empty.
+    /// Git's own output without its final newline, present when extra git log
+    /// arguments were passed through. `commits` is then empty.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raw: Option<String>,
     /// Why the log could not be read. Absent on success.

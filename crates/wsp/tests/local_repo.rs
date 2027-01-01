@@ -335,6 +335,40 @@ fn a_workspace_clone_is_a_plain_clone_of_the_path() {
     );
 }
 
+/// The blank lines after the change are context in git's patch, so a diff that
+/// loses them is a corrupt patch.
+#[test]
+fn diff_and_log_keep_whitespace_that_git_printed() {
+    let f = Fixture::new();
+    std::fs::write(f.work().join("notes"), "one\ntwo\n\n\n\n").unwrap();
+    git(&f.work(), &["add", "notes"]);
+    commit(&f.work(), "notes");
+    git(&f.work(), &["push", "-q", "origin", "main"]);
+    f.ok(&["registry", "add", &f.bare().display().to_string()]);
+    f.ok(&["new", "ws", "demo"]);
+    let clone = f.clone_dir("ws");
+    std::fs::write(clone.join("notes"), "one\nTWO\n\n\n\n").unwrap();
+
+    let out = f.wsp_in(&clone, &["diff", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let diff = v["repos"][0]["diff"].as_str().unwrap();
+    assert!(diff.ends_with("+TWO\n \n \n "), "{diff:?}");
+    let patch = f.root.join("json.patch");
+    std::fs::write(&patch, format!("{diff}\n")).unwrap();
+    git(
+        &clone,
+        &["apply", "--check", "--reverse", patch.to_str().unwrap()],
+    );
+
+    let out = f.wsp_in(&clone, &["diff"]);
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert_eq!(text, format!("==> [demo]\n{diff}\n"));
+
+    let out = f.wsp_in(&clone, &["log", "--json", "--", "-1", "--format=  %s  "]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["repos"][0]["raw"], "  notes  ", "{v}");
+}
+
 #[test]
 fn sync_brings_in_new_commits_from_the_source() {
     let f = Fixture::new();

@@ -97,7 +97,7 @@ pub fn run_context(
         }
         args.extend(&extra_args);
 
-        let diff = match git::run(Some(&repo_dir), &args) {
+        let diff = match git::run_passthrough(Some(&repo_dir), &args) {
             Ok(o) => o,
             Err(e) => {
                 repos.push(RepoDiffEntry {
