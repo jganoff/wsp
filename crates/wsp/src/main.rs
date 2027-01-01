@@ -518,17 +518,20 @@ fn is_display_kind(kind: clap::error::ErrorKind) -> bool {
     matches!(kind, ErrorKind::DisplayHelp | ErrorKind::DisplayVersion)
 }
 
+/// Print an error with its causes. The outer message says what failed and the
+/// causes say why, which is the half the user can act on.
 fn render_error(err: anyhow::Error, json: bool) {
     let _handoff = wsp_core::progress::suspend();
+    let message = format!("{err:#}");
     if json {
         match serde_json::to_string_pretty(&wsp_core::output::ErrorOutput {
-            error: err.to_string(),
+            error: message.clone(),
         }) {
             Ok(s) => println!("{}", s),
-            Err(_) => eprintln!("Error: {}", err),
+            Err(_) => eprintln!("Error: {}", message),
         }
     } else {
-        eprintln!("Error: {}", err);
+        eprintln!("Error: {}", message);
     }
 }
 

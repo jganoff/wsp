@@ -126,3 +126,27 @@ fn config_set_refuses_a_config_from_a_newer_wsp() {
     );
     assert_eq!(fs::read(fx.config()).unwrap(), before, "file was rewritten");
 }
+
+/// The outer message only says the config was refused. What to do about it is
+/// in the cause: upgrade wsp, or fix the line the parser names.
+#[test]
+fn a_refused_config_says_why() {
+    for (config, why) in [
+        ("version: 99\n", "upgrade wsp before using this"),
+        ("repos: [\n", "line 2"),
+    ] {
+        let fx = Fixture::new("", config);
+
+        let out = fx.wsp(&["ls"]);
+        let text = stderr(&out);
+        assert!(!out.status.success(), "{config:?}: {text}");
+        assert!(text.contains("invalid global configuration: "), "{text}");
+        assert!(text.contains(why), "{config:?}: {text}");
+
+        let out = fx.wsp(&["ls", "--json"]);
+        assert!(!out.status.success(), "{config:?}");
+        let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let error = json["error"].as_str().unwrap();
+        assert!(error.contains(why), "{config:?}: {error}");
+    }
+}
