@@ -1,0 +1,11 @@
+{"version": 2, "width": 100, "height": 24, "timestamp": 1798641242, "idle_time_limit": 1.5, "env": {"SHELL": "/bin/bash", "TERM": "xterm-256color"}}
+[0.066575, "o", "\r\n"]
+[0.072615, "o", "$ wsp config set agent-md false\r\n"]
+[0.073253, "o", "agent-md = false (global)\r\n  takes effect on next wsp new or wsp sync\r\n"]
+[1.077144, "o", "\r\n$ wsp new demo --empty\r\n"]
+[1.086616, "o", "Workspace created: /tmp/tmp.Cumies5J9s/workspaces/demo (0.0s)\r\n"]
+[2.10119, "o", "\r\n$ ls -A /tmp/tmp.Cumies5J9s/workspaces/demo\r\n.wsp.yaml\r\n"]
+[3.103918, "o", "\r\n$ wsp rename demo renamed\r\n"]
+[3.128562, "o", "Renamed workspace \"demo\" -> \"renamed\"\r\n"]
+[4.132621, "o", "\r\n$ ls -A /tmp/tmp.Cumies5J9s/workspaces/renamed\r\n"]
+[4.133943, "o", ".wsp.yaml  .wsp.yaml.lock\r\n"]
