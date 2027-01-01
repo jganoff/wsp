@@ -384,15 +384,15 @@ fn maybe_print_upgrade_notice(
     if command == "whatsnew" {
         return;
     }
-    if !hints::hint_enabled(cfg, "whatsnew") {
-        return;
-    }
     let current = env!("CARGO_PKG_VERSION");
     let version_file = paths.data_dir().join("last-version");
     let last = std::fs::read_to_string(&version_file).unwrap_or_default();
     let last = last.trim();
     if last != current {
-        if !last.is_empty() {
+        // The version is recorded even when the notice is suppressed. Otherwise
+        // an upgrade made while hints were off would be announced later, when
+        // they are turned back on.
+        if !last.is_empty() && hints::hint_enabled(cfg, "whatsnew") {
             wsp_core::progress::eprintln!(
                 "hint: wsp upgraded from v{} to v{}. Run `wsp whatsnew` to see what changed.",
                 last,
