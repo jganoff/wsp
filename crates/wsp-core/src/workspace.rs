@@ -1215,6 +1215,56 @@ pub fn rebind_to_origin(ws_dir: &Path, identity: &str) -> Result<(Metadata, Stri
     Ok((meta, rebound))
 }
 
+/// Follow a repository that moved: point the member's clone at the new address
+/// and re-key the member to match. Returns `None` when `from` is not a member.
+///
+/// Only an address that still names `from` is rewritten, so a remote the user
+/// pointed elsewhere is never overwritten. Each address keeps its own protocol
+/// when the host is unchanged. A clone already pointing at `to` is only
+/// re-keyed, which is how an interrupted move finishes when run again.
+pub fn move_member(
+    ws_dir: &Path,
+    from: &giturl::Parsed,
+    to: &giturl::Parsed,
+    to_url: &str,
+) -> Result<Option<Metadata>> {
+    let (old, new) = (from.identity(), to.identity());
+    let meta = load_metadata(ws_dir)?;
+    if !meta.repos.contains_key(&old) {
+        return Ok(None);
+    }
+    if meta.repos.contains_key(&new) {
+        bail!("{new} is already a member of this workspace; remove one of the two first");
+    }
+    ensure_supported_metadata_version(meta.version)?;
+
+    let clone_dir = ws_dir.join(meta.dir_name(&old)?);
+    workspace_add::validate_deletion_target(ws_dir, &clone_dir)?;
+    let origin = git::remote_get_configured_url(&clone_dir, "origin")?;
+    let readdress =
+        |url: &str| giturl::readdress(url, from, to).unwrap_or_else(|| to_url.to_string());
+
+    if giturl::parse(&origin)? != *to {
+        // Refuses an origin that names neither address, or has several URLs.
+        workspace_add::validate_clone(ws_dir, &clone_dir, &old, None)?;
+        // The push address goes first: until origin changes, a second run
+        // still takes this branch.
+        if let Ok(push) = git::run_sanitized(
+            Some(&clone_dir),
+            &["config", "--local", "--get", "remote.origin.pushurl"],
+        ) && giturl::parse(&push).is_ok_and(|p| p == *from)
+        {
+            git::run(
+                Some(&clone_dir),
+                &["remote", "set-url", "--push", "origin", &readdress(&push)],
+            )?;
+        }
+        git::remote_set_url(&clone_dir, "origin", &readdress(&origin))?;
+    }
+    let (meta, _) = rebind_to_origin(ws_dir, &old)?;
+    Ok(Some(meta))
+}
+
 /// List the first few names, and how many more there are.
 fn name_first_few(names: &[String]) -> String {
     const SHOWN: usize = 3;

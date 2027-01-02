@@ -1856,9 +1856,7 @@ fn check_local_repo_paths(cfg: &config::Config, checks: &mut Vec<DoctorCheck>) {
             status: CheckStatus::Warn,
             message: format!(
                 "{identity}: local repo path missing: {url} — if it moved, run \
-                 `wsp registry rm {identity}` then `wsp registry add <new path>`, set \
-                 `git remote set-url origin <new path>` in each clone and run \
-                 `wsp doctor --fix` in its workspace; if it is gone, `wsp registry rm {identity}`"
+                 `wsp registry mv {identity} <new path>`; if it is gone, `wsp registry rm {identity}`"
             ),
             fixable: false,
             details: Some(serde_json::json!({ "identity": identity, "path": url })),
@@ -1869,9 +1867,7 @@ fn check_local_repo_paths(cfg: &config::Config, checks: &mut Vec<DoctorCheck>) {
             url
         );
         wsp_core::progress::eprintln!(
-            "      moved: `wsp registry rm {}`, `wsp registry add <new path>`, then \
-             `git remote set-url origin <new path>` in each clone and `wsp doctor --fix` in its workspace",
-            identity
+            "      moved: `wsp registry mv {identity} <new path>`; gone: `wsp registry rm {identity}`"
         );
     }
 }
@@ -3165,7 +3161,7 @@ mod tests {
             c.message
         );
         assert!(c.message.contains(&gone), "{}", c.message);
-        assert!(c.message.contains("wsp registry add"), "{}", c.message);
+        assert!(c.message.contains("wsp registry mv"), "{}", c.message);
         assert!(!c.message.contains("present"), "{}", c.message);
     }
 

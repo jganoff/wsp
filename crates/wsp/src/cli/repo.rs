@@ -97,7 +97,7 @@ pub fn rm_cmd() -> Command {
 /// Returns the sanitised URL and a boolean indicating whether credentials were
 /// present. SSH URLs (`git@host:org/repo.git`) and plain HTTPS URLs without
 /// credentials are returned unchanged.
-fn strip_url_credentials(url_str: &str) -> (String, bool) {
+pub(super) fn strip_url_credentials(url_str: &str) -> (String, bool) {
     if let Ok(mut u) = Url::parse(url_str) {
         let has_creds = !u.username().is_empty() || u.password().is_some();
         if has_creds {

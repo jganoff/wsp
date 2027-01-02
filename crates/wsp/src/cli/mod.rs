@@ -16,6 +16,7 @@ pub mod log;
 pub mod new;
 pub mod recover;
 pub mod registry;
+pub mod registry_mv;
 pub mod remove;
 pub mod rename;
 pub mod repo;

@@ -4,7 +4,7 @@ use clap::{ArgMatches, Command};
 use wsp_core::config::Paths;
 use wsp_core::output::Output;
 
-use super::repo;
+use super::{registry_mv, repo};
 
 pub fn cmd() -> Command {
     Command::new("registry")
@@ -18,6 +18,7 @@ pub fn cmd() -> Command {
         )
         .subcommand(repo::add_cmd())
         .subcommand(repo::list_cmd())
+        .subcommand(registry_mv::cmd())
         .subcommand(repo::rm_cmd())
 }
 
@@ -25,6 +26,7 @@ pub fn dispatch(matches: &ArgMatches, paths: &Paths) -> Result<Output> {
     match matches.subcommand() {
         Some(("add", m)) => repo::run_add(m, paths),
         Some(("ls", m)) => repo::run_list(m, paths),
+        Some(("mv", m)) => registry_mv::run(m, paths),
         Some(("rm", m)) => repo::run_remove(m, paths),
         None => repo::run_list(matches, paths),
         _ => unreachable!(),

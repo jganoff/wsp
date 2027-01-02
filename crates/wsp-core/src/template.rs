@@ -806,6 +806,41 @@ pub fn add_repos(template: &mut Template, urls: Vec<String>) -> Result<Vec<Strin
     Ok(skipped)
 }
 
+/// Point a template's entry for `from` at `to`, keeping its setup commands.
+/// Returns whether the template listed `from`.
+pub fn move_repo(
+    templates_dir: &Path,
+    name: &str,
+    from: &giturl::Parsed,
+    to: &giturl::Parsed,
+    to_url: &str,
+) -> Result<bool> {
+    let lists = |template: &Template, wanted: &giturl::Parsed| {
+        template
+            .repos
+            .iter()
+            .any(|r| giturl::parse(&r.url).is_ok_and(|p| p == *wanted))
+    };
+    if !lists(&load(templates_dir, name)?, from) {
+        return Ok(false);
+    }
+    filelock::with_template(templates_dir, name, |template| {
+        if lists(template, to) {
+            bail!(
+                "already lists {}; remove one with `wsp template repo rm {name}`",
+                to.identity()
+            );
+        }
+        for repo in &mut template.repos {
+            if giturl::parse(&repo.url).is_ok_and(|p| p == *from) {
+                repo.url = giturl::readdress(&repo.url, from, to).unwrap_or_else(|| to_url.into());
+            }
+        }
+        Ok(())
+    })?;
+    Ok(true)
+}
+
 /// Remove repos from a template. Matches by URL, identity, or shortname.
 /// Uses `giturl::resolve` for shortname matching — errors on ambiguous or not-found.
 pub fn remove_repos(template: &mut Template, urls_or_identities: Vec<String>) -> Result<()> {

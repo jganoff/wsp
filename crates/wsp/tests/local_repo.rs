@@ -411,31 +411,18 @@ fn a_moved_repository_fails_closed_and_doctor_says_how_to_recover() {
     assert_eq!(check["status"], "warn");
     let msg = check["message"].as_str().unwrap();
     assert!(
-        msg.contains(&id) && msg.contains("wsp registry add"),
+        msg.contains(&id) && msg.contains(&format!("wsp registry mv {id}")),
         "{msg}"
     );
 
     // The documented recovery works.
-    f.ok(&["registry", "rm", &id]);
-    f.ok(&["registry", "add", &moved.display().to_string()]);
-    let new_id = f
-        .registry()
-        .iter()
-        .map(|r| r["identity"].as_str().unwrap().to_string())
-        .next()
-        .unwrap();
-    assert_ne!(new_id, id);
-    git(
+    f.ok(&["registry", "mv", &id, &moved.display().to_string()]);
+    let origin = git(
         &f.clone_dir("ws"),
-        &["remote", "set-url", "origin", &moved.display().to_string()],
+        &["config", "--local", "remote.origin.url"],
     );
+    assert_eq!(origin, stored(&moved));
     let ws = f.workspaces().join("ws");
-    let fixed = f.wsp_in(&ws, &["doctor", "--fix"]);
-    assert!(
-        String::from_utf8_lossy(&fixed.stderr).contains(&new_id),
-        "{}",
-        String::from_utf8_lossy(&fixed.stderr)
-    );
     let out = f.wsp_in(&ws, &["sync"]);
     assert!(
         out.status.success(),

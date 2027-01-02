@@ -72,9 +72,7 @@ Things to know:
 - **The path is the identity.** If the repository moves, wsp cannot find it:
   `wsp sync` reports a fetch failure for that repo (existing clones keep
   working from the mirror), and `wsp doctor` reports `local-repo-missing`.
-  To recover, run `wsp registry rm <old>` and `wsp registry add <new path>`,
-  then in each clone `git remote set-url origin <new path>` and
-  `wsp doctor --fix` inside its workspace.
+  To recover, run `wsp registry mv <old> <new path>`.
 - **The repository must be owned by you.** wsp runs git without your global
   config, so `safe.directory` is not honoured, and git refuses a repository
   owned by another user ("detected dubious ownership"). Fix the ownership.
@@ -104,6 +102,39 @@ $ wsp registry ls
 ```
 
 Shows identity, shortname (in brackets), and URL.
+
+### `wsp registry mv <repo> <destination>`
+
+Follow a repository that moved: transferred to another owner, renamed, or moved
+to another host or directory. Move it there first; this command only updates
+wsp and your clones. Alias: `move`.
+
+```
+$ wsp registry mv api-gateway acme-labs/api-gateway
+Moved github.com/acme/api-gateway to git@github.com:acme-labs/api-gateway.git
+  workspaces: add-billing
+  templates: backend
+```
+
+The destination is a full URL, a local path, or `owner/repo` for a move within
+the same host, which keeps the protocol of the registered URL.
+
+wsp mirrors the new address, then updates:
+
+- the registry entry, keeping its setup commands and settings
+- every template that lists the repo
+- every workspace that contains it: `.wsp.yaml`, and `origin` in the clone. The
+  clone keeps its directory, branches, uncommitted work, and its own choice of
+  SSH or HTTPS when the host is unchanged.
+
+Nothing changes if the new address cannot be cloned, or shares no commits with
+the old one (`--force` overrides the second check). A clone whose `origin` you
+pointed somewhere else is left alone and reported, and the command exits 1. If a
+move is interrupted, run it again.
+
+Removed workspaces still waiting for garbage collection are not updated. After
+recovering one, run `git remote set-url origin <url>` in the clone and
+`wsp doctor --fix` in the workspace.
 
 ### `wsp registry rm <name>`
 

@@ -103,8 +103,8 @@ pub fn generate_cmd() -> Command {
 pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     use wsp_core::output::{
         ConfigGetOutput, ConfigListOutput, DiffOutput, ErrorOutput, ExecOutput, FetchOutput,
-        ImportOutput, LogOutput, MutationOutput, RepoListOutput, StatusOutput, SyncAbortOutput,
-        SyncOutput, TemplateListOutput, TemplateShowOutput, WorkspaceListOutput,
+        ImportOutput, LogOutput, MutationOutput, RegistryMoveOutput, RepoListOutput, StatusOutput,
+        SyncAbortOutput, SyncOutput, TemplateListOutput, TemplateShowOutput, WorkspaceListOutput,
         WorkspaceRemoveOutput, WorkspaceRepoListOutput,
     };
 
@@ -187,6 +187,7 @@ pub fn run_generate(_matches: &ArgMatches) -> Result<Output> {
     );
     write_schema::<WorkspaceRemoveOutput>(&mut out, "wsp rm <workspace>... --json");
     write_schema::<ImportOutput>(&mut out, "wsp registry add --from <org> --all --json");
+    write_schema::<RegistryMoveOutput>(&mut out, "wsp registry mv <repo> <destination> --json");
     write_schema::<wsp_core::output::SetupCommandsOutput>(
         &mut out,
         "wsp repo setup-commands ls --json",
@@ -238,6 +239,7 @@ impl_sample!(
     wsp_core::output::MutationOutput,
     wsp_core::output::WorkspaceRemoveOutput,
     wsp_core::output::ImportOutput,
+    wsp_core::output::RegistryMoveOutput,
     wsp_core::output::SetupCommandsOutput,
     crate::cli::help::HelpTopicListOutput,
     crate::cli::help::HelpTopicOutput,
