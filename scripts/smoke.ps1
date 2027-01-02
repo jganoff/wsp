@@ -292,6 +292,45 @@ try {
         } else {
             Bad "doctor did not restore the regular import or changed AGENTS.md: $agentOut"
         }
+        # A workspace from an older wsp: full skill text under .claude, nothing
+        # under .agents. A skill the user added must survive the repair.
+        $skillPath = { param($harness, $skill) Join-Path $agentdir "$harness/skills/$skill/SKILL.md" }
+        $fullText = & $Wsp skill show wsp-manage | Out-String
+        [IO.File]::WriteAllText((& $skillPath '.claude' 'wsp-manage'), $fullText)
+        Remove-Item -Recurse (Join-Path $agentdir '.agents/skills/wsp-report')
+        $userSkill = Join-Path $agentdir '.agents/skills/my-skill/SKILL.md'
+        New-Item -ItemType Directory -Force -Path (Split-Path $userSkill) | Out-Null
+        [IO.File]::WriteAllText($userSkill, "mine`n")
+        Push-Location $agentdir
+        try { $skillDoctor = (& $Wsp doctor --json 2>$null | Out-String | ConvertFrom-Json) }
+        finally { Pop-Location }
+        $skillWarn = @($skillDoctor.checks | Where-Object {
+            $_.check -eq 'skill-files' -and $_.status -eq 'warn' -and $_.fixable -and
+            (@($_.details.not_stub) -join ',') -ceq '.claude/skills/wsp-manage/SKILL.md' -and
+            (@($_.details.missing) -join ',') -ceq '.agents/skills/wsp-report/SKILL.md' })
+        if ($skillWarn.Count -eq 1 -and
+            [IO.File]::ReadAllText((& $skillPath '.claude' 'wsp-manage')) -ceq $fullText) {
+            Ok "doctor reports full-text and missing skill files without rewriting them"
+        } else {
+            Bad "doctor did not report the full-text and missing skill files: $($skillDoctor.checks | Where-Object check -eq 'skill-files' | ConvertTo-Json -Compress)"
+        }
+        Push-Location $agentdir
+        try { $agentOut = Wsp doctor --fix; $skillFixRc = $global:LastRc }
+        finally { Pop-Location }
+        $stubsMatch = $true
+        foreach ($skill in 'wsp-manage', 'wsp-report') {
+            $claudeSkill = & $skillPath '.claude' $skill
+            $agentsSkill = & $skillPath '.agents' $skill
+            if (-not ((Test-Path $agentsSkill -PathType Leaf) -and
+                ([IO.File]::ReadAllText($claudeSkill) -ceq [IO.File]::ReadAllText($agentsSkill)) -and
+                ([IO.File]::ReadAllText($claudeSkill).Contains("wsp skill show $skill")))) { $stubsMatch = $false }
+        }
+        if ($skillFixRc -eq 0 -and $stubsMatch -and [IO.File]::ReadAllText($userSkill) -ceq "mine`n") {
+            Ok "doctor --fix rewrites skill files as stubs and keeps user skills"
+        } else {
+            Bad "doctor --fix did not restore the skill stubs, or touched a user skill: $agentOut"
+        }
+        Remove-Item -Recurse (Split-Path $userSkill)
         $agentOut = '' | & $Wsp rm $agentws --json 2>&1 | Out-String
         $agentRmRc = $LASTEXITCODE
         if ($agentRmRc -eq 0 -and $agentOut.Contains('"ok": true') -and

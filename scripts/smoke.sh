@@ -266,6 +266,32 @@ if out=$("$WSP" new "$agentws" --empty 2>&1) \
     else
         bad "doctor did not restore the regular import or changed AGENTS.md: $out"
     fi
+    # A workspace from an older wsp: full skill text under .claude, nothing
+    # under .agents. A skill the user added must survive the repair.
+    "$WSP" skill show wsp-manage > "$sandbox/wsp-manage-full"
+    cp "$sandbox/wsp-manage-full" "$agentdir/.claude/skills/wsp-manage/SKILL.md"
+    rm -r "$agentdir/.agents/skills/wsp-report"
+    mkdir -p "$agentdir/.agents/skills/my-skill"
+    printf 'mine\n' > "$agentdir/.agents/skills/my-skill/SKILL.md"
+    skill_json=$( cd "$agentdir" && "$WSP" doctor --json 2>/dev/null )
+    if printf '%s' "$skill_json" | jq -e '[.checks[] | select(.check == "skill-files" and .status == "warn" and .fixable
+            and .details.not_stub == [".claude/skills/wsp-manage/SKILL.md"]
+            and .details.missing == [".agents/skills/wsp-report/SKILL.md"])] | length == 1' >/dev/null \
+        && cmp -s "$sandbox/wsp-manage-full" "$agentdir/.claude/skills/wsp-manage/SKILL.md"; then
+        ok "doctor reports full-text and missing skill files without rewriting them"
+    else
+        bad "doctor did not report the full-text and missing skill files: $skill_json"
+    fi
+    if out=$( cd "$agentdir" && "$WSP" doctor --fix 2>&1 ) \
+        && cmp -s "$agentdir/.claude/skills/wsp-manage/SKILL.md" "$agentdir/.agents/skills/wsp-manage/SKILL.md" \
+        && cmp -s "$agentdir/.claude/skills/wsp-report/SKILL.md" "$agentdir/.agents/skills/wsp-report/SKILL.md" \
+        && grep -qF "wsp skill show wsp-manage" "$agentdir/.claude/skills/wsp-manage/SKILL.md" \
+        && printf 'mine\n' | cmp -s - "$agentdir/.agents/skills/my-skill/SKILL.md"; then
+        ok "doctor --fix rewrites skill files as stubs and keeps user skills"
+    else
+        bad "doctor --fix did not restore the skill stubs, or touched a user skill: $out"
+    fi
+    rm -r "$agentdir/.agents/skills/my-skill"
     if out=$("$WSP" rm "$agentws" --json </dev/null 2>&1) \
         && printf '%s' "$out" | grep -qF '"ok": true' \
         && [ ! -d "$agentdir" ]; then
