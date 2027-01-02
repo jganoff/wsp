@@ -77,6 +77,19 @@ pub fn remove(mirrors_dir: &Path, parsed: &Parsed) -> Result<()> {
     }
 }
 
+/// Whether two mirrors hold the same project: they share a root commit, or the
+/// first one has no commits that could be lost track of.
+pub fn same_project(mirrors_dir: &Path, old: &Parsed, new: &Parsed) -> Result<bool> {
+    let roots = |parsed: &Parsed| {
+        git::run(
+            Some(&dir(mirrors_dir, parsed)),
+            &["rev-list", "--max-parents=0", "--all"],
+        )
+    };
+    let (old, new) = (roots(old)?, roots(new)?);
+    Ok(old.is_empty() || old.lines().any(|root| new.lines().any(|r| r == root)))
+}
+
 pub fn exists(mirrors_dir: &Path, parsed: &Parsed) -> bool {
     dir(mirrors_dir, parsed).exists()
 }

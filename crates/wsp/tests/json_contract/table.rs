@@ -9,6 +9,8 @@
 /// points it at a local repository.
 pub const REMOTE: &str = "git@test.local:acme/widgets.git";
 pub const OTHER_REMOTE: &str = "git@test.local:acme/gadgets.git";
+/// Where `registry mv` takes `REMOTE`.
+pub const MOVED_REMOTE: &str = "git@test.local:acme-labs/widgets.git";
 
 /// Where an invocation runs.
 #[derive(Clone, Copy)]
@@ -123,6 +125,7 @@ pub const ROWS: &[Row] = &[
     row("template setup-commands rm", &["template", "setup-commands", "rm", "tpl", "test.local/acme/gadgets", "--", "true"], Neutral, &["template", "setup-commands", "rm", "no-such-template", "test.local/acme/gadgets", "--", "true"], Neutral),
     row_after("template setup-commands clear", &[&["template", "setup-commands", "add", "tpl", "test.local/acme/gadgets", "--", "false"]], &["template", "setup-commands", "clear", "tpl", "test.local/acme/gadgets"], Neutral, &["template", "setup-commands", "clear", "no-such-template", "test.local/acme/gadgets"], Neutral),
     row("template rm", &["template", "rm", "tpl"], Neutral, &["template", "rm", "no-such-template"], Neutral),
+    row("registry mv", &["registry", "mv", "widgets", MOVED_REMOTE], Neutral, &["registry", "mv", "no-such-repo", MOVED_REMOTE], Neutral),
     row("registry rm", &["registry", "rm", "gadgets"], Neutral, &["registry", "rm", "no-such-repo"], Neutral),
     row("config ls", &["config", "ls"], Neutral, &["config", "ls", "--bogus"], Neutral),
     row("config get", &["config", "get", "branch-prefix"], Neutral, &["config", "get", "no-such-key"], Neutral),

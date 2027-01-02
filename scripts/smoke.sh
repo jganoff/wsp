@@ -639,8 +639,15 @@ if git init -q --initial-branch=main "$lr_src" \
                 esac ;;
             *) bad "doctor did not name the local repository plainly: $lr_text" ;;
         esac
+        if lr_mv=$("$WSP" registry mv "$lr_id" "$lr_bare.moved" 2>&1) \
+            && [ "$(git -C "$lr_clone" remote get-url origin)" = "$lr_url.moved" ] \
+            && "$WSP" sync "$lrws" >/dev/null 2>&1; then
+            ok "registry mv follows a moved repository into its workspaces"
+        else
+            bad "registry mv did not follow the moved repository: $lr_mv"
+        fi
     fi
-    mv "$lr_bare.moved" "$lr_bare"
+    lr_id=$("$WSP" registry ls --json | jq -r '.repos[] | select(.identity | startswith("local/")) | .identity')
     "$WSP" rm "$lrws" --force >/dev/null 2>&1 || bad "local repository fixture workspace cleanup failed"
     "$WSP" registry rm "$lr_id" >/dev/null 2>&1 || bad "local repository fixture cleanup failed"
 else

@@ -28,7 +28,7 @@ use wsp_core::testutil::local_commit;
 #[path = "json_contract/table.rs"]
 mod table;
 
-use table::{In, MAIN, Neutral, OTHER_REMOTE, REMOTE, ROWS};
+use table::{In, MAIN, MOVED_REMOTE, Neutral, OTHER_REMOTE, REMOTE, ROWS};
 
 const WSP: &str = env!("CARGO_BIN_EXE_wsp");
 
@@ -71,7 +71,8 @@ impl World {
             format!(
                 "[user]\n\temail = json@test.local\n\tname = Json Contract\n\
                  [commit]\n\tgpgsign = false\n\
-                 [url \"{source_url}\"]\n\tinsteadOf = {REMOTE}\n\tinsteadOf = {OTHER_REMOTE}\n"
+                 [url \"{source_url}\"]\n\tinsteadOf = {REMOTE}\n\tinsteadOf = {OTHER_REMOTE}\n\
+                 \tinsteadOf = {MOVED_REMOTE}\n"
             ),
         )
         .unwrap();

@@ -145,6 +145,21 @@ pub fn record_always(data_dir: &Path, identity: &str, hash: &str) -> Result<()> 
     save(data_dir, &store)
 }
 
+/// Carry a repository's approvals over to its new identity. They stay tied to
+/// the exact commands approved, so a changed command list still prompts.
+pub fn rename_identity(data_dir: &Path, from: &str, to: &str) -> Result<()> {
+    let path = approvals_path(data_dir);
+    if !path.exists() {
+        return Ok(());
+    }
+    let _lock = FileLock::acquire(&path, Duration::from_secs(30))?;
+    let mut store = load(data_dir)?;
+    for entry in store.entries.iter_mut().filter(|e| e.identity == from) {
+        entry.identity = to.to_string();
+    }
+    save(data_dir, &store)
+}
+
 // ---------------------------------------------------------------------------
 // Tests
 // ---------------------------------------------------------------------------

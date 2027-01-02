@@ -15,9 +15,10 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde_json::Value;
 use wsp_core::output::{
     ConfigGetOutput, ConfigListOutput, DiffOutput, DoctorOutput, ErrorOutput, ExecOutput,
-    FetchOutput, ImportOutput, LogOutput, MutationOutput, PathOutput, RepoListOutput,
-    SetupCommandsOutput, StatusOutput, SyncAbortOutput, SyncOutput, TemplateListOutput,
-    TemplateShowOutput, WorkspaceListOutput, WorkspaceRemoveOutput, WorkspaceRepoListOutput,
+    FetchOutput, ImportOutput, LogOutput, MutationOutput, PathOutput, RegistryMoveOutput,
+    RepoListOutput, SetupCommandsOutput, StatusOutput, SyncAbortOutput, SyncOutput,
+    TemplateListOutput, TemplateShowOutput, WorkspaceListOutput, WorkspaceRemoveOutput,
+    WorkspaceRepoListOutput,
 };
 
 /// The flag's id and long name.
@@ -62,6 +63,7 @@ pub const SCHEMAS: &[(&str, &[Output])] = &[
     ("exec", &[of::<ExecOutput>]),
     ("registry add", &[of::<MutationOutput>, of::<ImportOutput>]),
     ("registry ls", &[of::<RepoListOutput>]),
+    ("registry mv", &[of::<RegistryMoveOutput>]),
     ("registry rm", MUTATION),
     ("template new", MUTATION),
     ("template ls", &[of::<TemplateListOutput>]),

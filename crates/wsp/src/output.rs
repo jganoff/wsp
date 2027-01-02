@@ -238,6 +238,7 @@ pub fn render(output: Output, json: bool, pager_policy: crate::pager::Policy) ->
             Output::Mutation(v) => print_json(&v),
             Output::WorkspaceRemove(v) => print_json(&v),
             Output::Import(v) => print_json(&v),
+            Output::RegistryMove(v) => print_json(&v),
             Output::Path(v) => print_json(&v),
             Output::Doctor(v) => print_json(&v),
             Output::SetupCommands(v) => print_json(&v),
@@ -282,6 +283,7 @@ fn is_standard_pageable(output: &Output) -> bool {
         | Output::Mutation(_)
         | Output::WorkspaceRemove(_)
         | Output::Import(_)
+        | Output::RegistryMove(_)
         | Output::Path(_)
         | Output::Doctor(_) => false,
     }
@@ -313,6 +315,7 @@ fn render_text(
         Output::Mutation(v) => render_mutation_text(v),
         Output::WorkspaceRemove(v) => render_workspace_remove_text(v, out, err),
         Output::Import(v) => render_import_text(v),
+        Output::RegistryMove(v) => render_registry_move_text(v),
         Output::Path(v) => render_path_text(v),
         Output::Doctor(_) => Ok(()), // text output handled inline during run
         Output::SetupCommands(v) => render_setup_commands_text(v, out),
@@ -342,6 +345,7 @@ pub fn exit_code(output: &Output) -> i32 {
         Output::SyncAbort(v) if v.repos.iter().any(|r| !r.ok) => 1,
         Output::WorkspaceRemove(v) if v.removals.iter().any(|r| !r.ok) => 1,
         Output::Import(v) if !v.failed.is_empty() => 1,
+        Output::RegistryMove(v) if !v.failed.is_empty() => 1,
         Output::Doctor(v) => crate::cli::doctor::exit_code(v),
         _ => 0,
     }
@@ -924,6 +928,35 @@ fn render_import_text(v: ImportOutput) -> Result<()> {
     }
     if v.registered.is_empty() && v.failed.is_empty() {
         println!("No new repos to register.");
+    }
+    Ok(())
+}
+
+fn render_registry_move_text(v: RegistryMoveOutput) -> Result<()> {
+    println!(
+        "Moved {} to {}",
+        wsp_core::giturl::display_identity(&v.from),
+        v.url
+    );
+    for (label, names) in [("workspaces", &v.workspaces), ("templates", &v.templates)] {
+        if !names.is_empty() {
+            println!("  {label}: {}", names.join(", "));
+        }
+    }
+    for f in &v.failed {
+        wsp_core::progress::eprintln!(
+            "warning: {} {} still uses the old address: {}",
+            f.kind,
+            f.name,
+            f.error
+        );
+    }
+    if v.failed.iter().any(|f| f.kind == "workspace") {
+        wsp_core::progress::eprintln!(
+            "To finish a workspace by hand, run `git remote set-url origin {}` in its clone, \
+             then `wsp doctor --fix` in the workspace.",
+            v.url
+        );
     }
     Ok(())
 }

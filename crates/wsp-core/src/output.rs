@@ -702,6 +702,36 @@ pub struct ImportFailure {
     pub error: String,
 }
 
+/// The result of following a repo to its new address (`wsp registry mv`).
+#[derive(Serialize, JsonSchema)]
+pub struct RegistryMoveOutput {
+    /// Identity the repo was registered under before.
+    pub from: String,
+    /// Identity the repo is registered under now.
+    pub to: String,
+    /// URL the repo is registered with now.
+    pub url: String,
+    /// Workspaces whose clone and metadata now use the new address.
+    pub workspaces: Vec<String>,
+    /// Templates that now list the new address.
+    pub templates: Vec<String>,
+    /// Workspaces and templates that still use the old address. The registry
+    /// has moved regardless. Omitted when empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub failed: Vec<RegistryMoveFailure>,
+}
+
+/// One workspace or template that could not follow a moved repo.
+#[derive(Serialize, JsonSchema)]
+pub struct RegistryMoveFailure {
+    /// `workspace` or `template`.
+    pub kind: String,
+    /// Name of the workspace or template.
+    pub name: String,
+    /// Why it still uses the old address.
+    pub error: String,
+}
+
 /// The result of syncing every repo in a workspace with its upstream
 /// (`wsp sync`).
 #[derive(Serialize, JsonSchema)]
@@ -1371,6 +1401,24 @@ impl ImportOutput {
 }
 
 #[cfg(feature = "codegen")]
+impl RegistryMoveOutput {
+    pub fn sample() -> Self {
+        Self {
+            from: "github.com/acme/api-gateway".into(),
+            to: "github.com/acme-labs/api-gateway".into(),
+            url: "git@github.com:acme-labs/api-gateway.git".into(),
+            workspaces: vec!["add-billing".into()],
+            templates: vec!["backend".into()],
+            failed: vec![RegistryMoveFailure {
+                kind: "workspace".into(),
+                name: "old-spike".into(),
+                error: "remote has no configured URL".into(),
+            }],
+        }
+    }
+}
+
+#[cfg(feature = "codegen")]
 impl SetupCommandsOutput {
     pub fn sample() -> Self {
         Self {
@@ -1479,6 +1527,7 @@ pub enum Output {
     Mutation(MutationOutput),
     WorkspaceRemove(WorkspaceRemoveOutput),
     Import(ImportOutput),
+    RegistryMove(RegistryMoveOutput),
     Path(PathOutput),
     Doctor(DoctorOutput),
     SetupCommands(SetupCommandsOutput),

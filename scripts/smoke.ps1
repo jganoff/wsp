@@ -675,7 +675,15 @@ try {
             -not $lrText.Contains("$lrId`: local repo path missing")) {
             Ok "doctor names a local repository without its hash"
         } else { Bad "doctor did not name the local repository plainly: $lrText" }
-        Move-Item -LiteralPath ($lrBare + ".moved") -Destination $lrBare
+        $lrMv = Wsp registry mv $lrId ($lrBare + ".moved")
+        $lrMvRc = $global:LastRc
+        $lrOrigin = (& git -C $lrClone remote get-url origin 2>&1 | Out-String).Trim()
+        [void](Wsp sync $lrws)
+        if ($lrMvRc -eq 0 -and $lrOrigin -eq ($lrUrl + ".moved") -and $global:LastRc -eq 0) {
+            Ok "registry mv follows a moved repository into its workspaces"
+        } else { Bad "registry mv did not follow the moved repository: origin '$lrOrigin': $lrMv" }
+        $lrId = @((& $Wsp registry ls --json 2>$null | Out-String | ConvertFrom-Json).repos |
+            Where-Object { $_.identity -like 'local/*' })[0].identity
         [void](Wsp rm $lrws --force)
         if ($global:LastRc -ne 0) { Bad "local repository fixture workspace cleanup failed" }
         [void](Wsp registry rm $lrId)

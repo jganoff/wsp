@@ -173,6 +173,27 @@ fn parse_https(raw: &str) -> Result<Parsed> {
     reject_reserved_host(parsed)
 }
 
+/// Rewrites `url`, which names `from`, to name `to` on the same host, keeping
+/// everything else about it: protocol, user, port and `.git` suffix.
+///
+/// `None` when that is not possible: the host changes, either side is a local
+/// path, or `url` does not spell `from`'s path literally.
+pub fn readdress(url: &str, from: &Parsed, to: &Parsed) -> Option<String> {
+    if is_local(url) || from.host != to.host {
+        return None;
+    }
+    let old_path = format!("{}/{}", from.owner, from.repo);
+    let at = url.rfind(&old_path)?;
+    let moved = format!(
+        "{}{}/{}{}",
+        &url[..at],
+        to.owner,
+        to.repo,
+        &url[at + old_path.len()..]
+    );
+    parse(&moved).is_ok_and(|p| p == *to).then_some(moved)
+}
+
 /// Computes the shortest unique suffix for each identity.
 pub fn shortnames(identities: &[String]) -> std::collections::HashMap<String, String> {
     let mut result = std::collections::HashMap::new();

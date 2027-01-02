@@ -19,6 +19,7 @@ With `--json`, stdout holds exactly one JSON value. A success is an object whose
 ```bash
 wsp registry add [<url>] [--from <from>] [--pattern <pattern>] [--all] [--ssh] [--https] [--no-discover] # Register and bare-clone a repository
 wsp registry ls                                 # List registered repositories [read-only] (alias: list)
+wsp registry mv <repo> <destination> [-f]       # Follow a repository that moved to a new address (alias: move)
 wsp registry rm <name>                          # Remove a repository and its mirror (alias: remove)
 ```
 
@@ -533,6 +534,29 @@ The examples below show one typical output per command. When an example and `--s
     {
       "name": "github.com/acme/archived",
       "error": "repository is archived"
+    }
+  ]
+}
+```
+
+### `wsp registry mv <repo> <destination> --json`
+<!-- type: RegistryMoveOutput -->
+```json
+{
+  "from": "github.com/acme/api-gateway",
+  "to": "github.com/acme-labs/api-gateway",
+  "url": "git@github.com:acme-labs/api-gateway.git",
+  "workspaces": [
+    "add-billing"
+  ],
+  "templates": [
+    "backend"
+  ],
+  "failed": [
+    {
+      "kind": "workspace",
+      "name": "old-spike",
+      "error": "remote has no configured URL"
     }
   ]
 }
